@@ -46,8 +46,8 @@ if (command === 'metadata') {
   if (platform === 'android') {
     // 无签名 APK 只用于编译检查，不进入分发目录。
     if (process.env.ANDROID_SIGNED === 'true') {
-      for (const abi of ['arm64-v8a', 'armeabi-v7a', 'x86_64']) {
-        copyFileSync(`clients/android/app/build/outputs/apk/release/app-${abi}-release.apk`, join(out, `HentaiPark-${name}-${number}-android-${abi}.apk`));
+      for (const [abi, label] of Object.entries({ 'arm64-v8a': 'arm64', 'armeabi-v7a': 'armv7', x86_64: 'x86_64' })) {
+        copyFileSync(`clients/android/app/build/outputs/apk/release/app-${abi}-release.apk`, join(out, `HentaiPark-${name}-${label}.apk`));
       }
     } else console.log('Android 未配置发布密钥：仅完成无签名编译，不提供安装包。');
   } else {

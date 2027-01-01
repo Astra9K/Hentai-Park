@@ -14,15 +14,6 @@ namespace Park.App.Views;
 
 public static partial class LibraryAndSettingsViews
 {
-    private static readonly string ForkVersion = ReadForkVersion();
-
-    private static string ReadForkVersion()
-    {
-        using var reader = new System.IO.StreamReader(typeof(LibraryAndSettingsViews).Assembly
-            .GetManifestResourceStream("Park.ForkRevision")!);
-        return $"{PublicContract.AppVersion}-fork.{reader.ReadToEnd().Trim()}";
-    }
-
     private static bool startupChecked;
     private static bool checkingApp, checkingPlugins;
 
@@ -134,7 +125,7 @@ public static partial class LibraryAndSettingsViews
         {
             using var request = new Request();
             var service = AppHost.Instance.TextService ?? throw new InvalidOperationException();
-            using var release = await Task.Run(() => service.CheckAppRelease(ForkVersion, !automatic, request));
+            using var release = await Task.Run(() => service.CheckAppRelease(PublicContract.AppVersion, !automatic, request));
             if (!owner.IsLoaded || automatic && (!settings.AutoAppUpdates || settings.Incognito)) return;
             if (release == null)
             {
@@ -153,11 +144,12 @@ public static partial class LibraryAndSettingsViews
                 var name = chosen.PackageName(platform);
                 var body = new StackPanel { Spacing = 8 };
                 void Text(string text) => body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
-                Text($"{ForkVersion} → {version}");
+                Text($"{PublicContract.AppVersion} → {version}");
                 if (info["downgrade"]!.GetValue<bool>())
                     Text(L.Tr("官方最新版本的版本号低于当前已安装版本。继续将回退版本号，请确认后再安装。"));
                 Text(name ?? L.Tr("没有适合此设备的安装包，请前往官方发布页下载"));
-                if (name?.EndsWith("-unsigned.exe") == true || name?.EndsWith("-unsigned.zip") == true)
+                if (name?.EndsWith("-unsigned.exe") == true || name?.EndsWith("-unsigned.zip") == true ||
+                    name == $"HentaiPark-{version}-x64.zip" || name == $"HentaiPark-{version}-arm64.zip")
                     Text(L.Tr("此安装包未签名，请确认信任发布来源后继续。"));
                 if (name != null && !AppPaths.IsPortable) Text(L.Tr("确认后下载并校验安装包，打开系统安装程序并退出应用；请按安装程序提示完成升级。"));
                 if (AppPaths.IsPortable && name != null) Text(L.Tr("退出后更新便携版并重新启动，保留数据目录。"));

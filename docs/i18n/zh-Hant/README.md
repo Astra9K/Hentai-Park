@@ -28,7 +28,7 @@
 
 **日常使用推薦 Android 版和 Windows 版。** 這兩個版本的介面配置和操作體驗都經過反覆調整，其他平台仍在測試與改進中。
 
-- **Android 手機、Android 平板**：兩者皆可安裝 Android 7.0+ APK，多數裝置選 `arm64-v8a`。平板的大螢幕配置與操作仍在驗證中。
+- **Android 手機、Android 平板**：兩者皆可安裝 Android 7.0+ APK，多數裝置選 `arm64` (`arm64-v8a`)。平板的大螢幕配置與操作仍在驗證中。
 - **Windows**：依裝置選擇 x64 或 ARM64 安裝程式或可攜式 ZIP。
 - **iPhone、iPad**：iOS 或 iPadOS 15 以上可試用，IPA 須簽署後才能安裝。
 - **macOS** 12 以上可下載通用 ZIP，支援 Apple 晶片和 Intel。

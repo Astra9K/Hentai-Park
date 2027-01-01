@@ -201,7 +201,7 @@ if (command === 'metadata') {
     // 1. Portable ZIP (includes portable.flag so data stays self-contained in ./data)
     cpSync(publishDir, portableDir, { recursive: true });
     writeFileSync(join(portableDir, 'portable.flag'), '', 'utf8');
-    const portableZipName = `${basePrefix}-portable${suffix}.zip`;
+    const portableZipName = signing ? `${basePrefix}-portable.zip` : `HentaiPark-${appVersion}-${arch}.zip`;
     createZipFromDirectory(portableDir, join(distDir, portableZipName));
     generatedFiles.push(portableZipName);
 

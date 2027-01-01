@@ -28,7 +28,7 @@ Elige sitios una vez para combinar sus vídeos en vertical. Configura el silenci
 
 **Para el uso diario, recomiendo las versiones de Android y Windows.** En ambas he pulido a fondo la interfaz y los controles. Las demás siguen en pruebas.
 
-- **Teléfonos y tabletas Android** admiten el APK para Android 7.0 o posterior. A la mayoría les corresponde `arm64-v8a`. La interfaz y los controles para tabletas siguen en pruebas.
+- **Teléfonos y tabletas Android** admiten el APK para Android 7.0 o posterior. A la mayoría les corresponde `arm64` (`arm64-v8a`). La interfaz y los controles para tabletas siguen en pruebas.
 - **Windows** ofrece instaladores y archivos ZIP portátiles para x64 y ARM64.
 - **iPhone y iPad** requieren iOS o iPadOS 15 o posterior. Hay que firmar el IPA antes de instalarlo.
 - **macOS** 12 o posterior admite el ZIP universal para chips de Apple e Intel.

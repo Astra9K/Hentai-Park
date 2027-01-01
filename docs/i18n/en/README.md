@@ -28,7 +28,7 @@ Pick sites once for a mixed portrait feed. Set mute on entry, preload 0–5 vide
 
 **For everyday use, I recommend Android and Windows.** I’ve fine-tuned the layout and controls on both platforms. The other versions are still in testing.
 
-- **Android phones and tablets** can both use the Android 7.0+ APK. Most devices take `arm64-v8a`. The tablet layout and controls are still being tried out.
+- **Android phones and tablets** can both use the Android 7.0+ APK. Most devices take `arm64` (`arm64-v8a`). The tablet layout and controls are still being tried out.
 - **Windows** has x64 and ARM64 installers and portable ZIPs.
 - **iPhone and iPad** require iOS or iPadOS 15 or later. Sign the IPA before installing it.
 - **macOS** 12 or later supports the universal ZIP for Apple silicon and Intel.

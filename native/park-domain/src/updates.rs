@@ -77,8 +77,12 @@ impl Release {
         let mut version = Version::parse(&release.version).map_err(|_| InvalidRelease)?;
         let mut current = Version::parse(current).map_err(|_| InvalidRelease)?;
         version.build = semver::BuildMetadata::EMPTY;
+        let current_has_build = !current.build.is_empty();
         current.build = semver::BuildMetadata::EMPTY;
-        if release.prerelease || version == current || (fork_version(&current) && release.downgrade)
+        if release.prerelease
+            || version == current
+            || (release.downgrade
+                && (fork_version(&current) || (current.pre.is_empty() && !current_has_build)))
         {
             return Ok(None);
         }
@@ -95,9 +99,15 @@ impl Release {
             .chain(std::iter::once("universal"))
             .filter(|abi| matches!(*abi, "arm64-v8a" | "armeabi-v7a" | "x86_64" | "universal"))
             .find_map(|abi| {
-                self.assets
-                    .iter()
-                    .find(|a| a.name.ends_with(&format!("-{abi}.apk")))
+                self.assets.iter().find(|a| {
+                    let short = match abi {
+                        "arm64-v8a" => "arm64",
+                        "armeabi-v7a" => "armv7",
+                        other => other,
+                    };
+                    a.name == format!("HentaiPark-{}-{short}.apk", self.version)
+                        || a.name.ends_with(&format!("-{abi}.apk"))
+                })
             })
     }
     pub fn package(&self, platform: &str) -> Option<&ReleaseAsset> {
@@ -110,7 +120,8 @@ impl Release {
                     || asset.name.ends_with("-windows-x64-setup-unsigned.exe")
             }
             "windows-x64-portable" => {
-                asset.name.ends_with("-windows-x64-portable.zip")
+                asset.name == format!("HentaiPark-{}-x64.zip", self.version)
+                    || asset.name.ends_with("-windows-x64-portable.zip")
                     || asset.name.ends_with("-windows-x64-portable-unsigned.zip")
             }
             "windows-arm64-setup" => {
@@ -118,7 +129,8 @@ impl Release {
                     || asset.name.ends_with("-windows-arm64-setup-unsigned.exe")
             }
             "windows-arm64-portable" => {
-                asset.name.ends_with("-windows-arm64-portable.zip")
+                asset.name == format!("HentaiPark-{}-arm64.zip", self.version)
+                    || asset.name.ends_with("-windows-arm64-portable.zip")
                     || asset.name.ends_with("-windows-arm64-portable-unsigned.zip")
             }
             "linux-amd64" => asset.name.ends_with("_amd64.deb"),
@@ -151,30 +163,35 @@ impl ReleaseAsset {
         let name = row["name"].as_str()?;
         let valid_build = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
         if let Some(tail) = name.strip_prefix(&format!("HentaiPark-{version}-")) {
-            let package = match tail.split_once('-')? {
-                (n, package) if valid_build(n) => package,
-                _ if fork_version(&Version::parse(version).ok()?) => tail,
-                _ => return None,
-            };
             if !matches!(
-                package,
-                "android-arm64-v8a.apk"
-                    | "android-armeabi-v7a.apk"
-                    | "android-x86_64.apk"
-                    | "android-universal.apk"
-                    | "windows-x64-setup.exe"
-                    | "windows-x64-setup-unsigned.exe"
-                    | "windows-x64-portable.zip"
-                    | "windows-x64-portable-unsigned.zip"
-                    | "windows-arm64-setup.exe"
-                    | "windows-arm64-setup-unsigned.exe"
-                    | "windows-arm64-portable.zip"
-                    | "windows-arm64-portable-unsigned.zip"
-                    | "ios-arm64-unsigned.ipa"
-                    | "macos-universal-unsigned.pkg"
-                    | "macos-universal-adhoc.zip"
+                tail,
+                "arm64.apk" | "armv7.apk" | "x86_64.apk" | "x64.zip" | "arm64.zip"
             ) {
-                return None;
+                let package = match tail.split_once('-')? {
+                    (n, package) if valid_build(n) => package,
+                    _ if fork_version(&Version::parse(version).ok()?) => tail,
+                    _ => return None,
+                };
+                if !matches!(
+                    package,
+                    "android-arm64-v8a.apk"
+                        | "android-armeabi-v7a.apk"
+                        | "android-x86_64.apk"
+                        | "android-universal.apk"
+                        | "windows-x64-setup.exe"
+                        | "windows-x64-setup-unsigned.exe"
+                        | "windows-x64-portable.zip"
+                        | "windows-x64-portable-unsigned.zip"
+                        | "windows-arm64-setup.exe"
+                        | "windows-arm64-setup-unsigned.exe"
+                        | "windows-arm64-portable.zip"
+                        | "windows-arm64-portable-unsigned.zip"
+                        | "ios-arm64-unsigned.ipa"
+                        | "macos-universal-unsigned.pkg"
+                        | "macos-universal-adhoc.zip"
+                ) {
+                    return None;
+                }
             }
         } else {
             let build = name
@@ -218,6 +235,54 @@ mod tests {
             "body": "## 中文\n\n### 改进\n\n- test",
             "assets": []
         })
+    }
+
+    #[test]
+    fn short_release_names_match_only_the_requested_platform() {
+        let mut doc = release("v0.20.4", false);
+        let files = [
+            "arm64.apk",
+            "armv7.apk",
+            "x86_64.apk",
+            "x64.zip",
+            "arm64.zip",
+            "unknown.apk",
+        ];
+        doc["assets"] = json!(files.map(|suffix| {
+            let name = format!("HentaiPark-0.20.4-{suffix}");
+            json!({"name":name, "size":42, "digest":format!("sha256:{}", "b".repeat(64)),
+                   "browser_download_url":format!("{GITHUB}/download/v0.20.4/{name}")})
+        }));
+        let found = Release::parse(&doc, "0.20.0-fork.3").unwrap().unwrap();
+        assert_eq!(found.assets.len(), 5);
+        for (abi, suffix) in [
+            ("arm64-v8a", "arm64.apk"),
+            ("armeabi-v7a", "armv7.apk"),
+            ("x86_64", "x86_64.apk"),
+        ] {
+            assert_eq!(
+                found.apk(&[abi.into()]).unwrap().name,
+                format!("HentaiPark-0.20.4-{suffix}")
+            );
+        }
+        for arch in ["arm64", "x64"] {
+            assert_eq!(
+                found
+                    .package(&format!("windows-{arch}-portable"))
+                    .unwrap()
+                    .name,
+                format!("HentaiPark-0.20.4-{arch}.zip")
+            );
+        }
+        assert!(found.package("windows-x64-setup").is_none());
+        assert!(Release::parse(&doc, "0.20.4").unwrap().is_none());
+        assert!(Release::parse(&doc, "0.20.5").unwrap().is_none());
+        assert!(Release::parse(&release("v0.20.0-fork.3", false), "0.20.4")
+            .unwrap()
+            .is_none());
+        assert!(Release::parse(&release("v0.20.5", false), "0.20.4")
+            .unwrap()
+            .is_some());
     }
 
     #[test]
