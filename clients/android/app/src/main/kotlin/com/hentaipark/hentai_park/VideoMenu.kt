@@ -57,7 +57,7 @@ internal fun rememberVideoMenuColors(): VideoMenuColors {
 
 /**
  * 视频「更多」菜单：内联与竖屏全屏为底部弹层，横屏全屏为右侧抽屉。
- * 内容为倍速、清晰度、字幕、选集与详细信息；状态由 VideoControls 持有，这里只展示和回调。
+ * 内容为倍速、清晰度、字幕、选集、睡眠定时与详细信息；状态由 VideoControls 持有，这里只展示和回调。
  * 每次打开按当时状态新建。
  */
 internal class VideoMenu(
@@ -86,6 +86,8 @@ internal class VideoMenu(
         val recordLabel: String? = null,
         val recordEnabled: Boolean = true,
         val onRecord: (() -> Unit)? = null,
+        val sleepStatus: String? = null,
+        val onSleepTimer: (() -> Unit)? = null,
         val infoRows: List<Pair<String, String>>,
         val onDismiss: () -> Unit,
     )
@@ -228,6 +230,9 @@ internal class VideoMenu(
             }
             if (!actions.recordEnabled) row.alpha = 0.4f
             rows.add(row)
+        }
+        actions.onSleepTimer?.let { cb ->
+            rows.add(linkRow(pal, R.drawable.sleep_timer, tr("睡眠定时"), actions.sleepStatus) { done(); cb() })
         }
         rows.add(infoSection(pal))
         for ((i, v) in rows.withIndex()) {

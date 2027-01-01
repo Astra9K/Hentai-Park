@@ -2704,7 +2704,7 @@ public static partial class LibraryAndSettingsViews
         return parts;
     }
 
-    private static Panel MakeSettingRow(string label, FrameworkElement control)
+    internal static Panel MakeSettingRow(string label, FrameworkElement control)
     {
         var caption = new TextBlock
         {

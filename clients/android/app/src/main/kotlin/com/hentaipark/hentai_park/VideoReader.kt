@@ -133,6 +133,7 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
     var stallRecoveries by remember { mutableIntStateOf(0) }
     var triedLines by remember { mutableStateOf(emptySet<Int>()) }
     var episodeSheetOpen by remember { mutableStateOf(false) }
+    var sleepSheetOpen by remember { mutableStateOf(false) }
     var lines by remember { mutableStateOf<VideoLines?>(null) }
     var web by remember { mutableStateOf<WebPlayback?>(null) }
     var fallbackWeb by remember { mutableStateOf<WebPlayback?>(null) }
@@ -271,7 +272,10 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
                 }
                 if (state == Player.STATE_ENDED) {
                     val pending = save()
-                    if (allowAdvance && player.playWhenReady && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    if (SleepTimer.finishCurrent()) {
+                        wantedPlay = false
+                        player.pause()
+                    } else if (allowAdvance && player.playWhenReady && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                         val nextChapter = work.chapters.getOrNull(work.chapters.indexOfFirst { it.id == chapter.id } + 1)
                         if (nextChapter != null || queueActions?.next != null) {
                             scope.launch {
@@ -339,6 +343,11 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
         } else if (player.currentMediaItem != null && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             player.playWhenReady = wantedPlay
         }
+    }
+    // 网页播放没有原生暂停接口，定时只作用于原生播放。
+    if (web == null) SleepTimerEffect(prefs) {
+        wantedPlay = false
+        player.pause()
     }
     // 8 秒持续缓冲自动恢复（最多 2 次，对齐 v0.15.6 video_session.dart）
     LaunchedEffect(buffering, ready, stallRecoveries, appLocked) {
@@ -645,6 +654,8 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
                                 onOpenEpisodesSheet = { episodeSheetOpen = true }
                                 onQuality = { index -> switchLine(index) }
                                 onSpeed = { changeSpeed(it) }
+                                onSleepTimer = { sleepSheetOpen = true }
+                                sleepStatus = { SleepTimer.label(prefs) }
                                 onScrub = { active ->
                                     seeking.set(active)
                                     if (!active) save()
@@ -771,6 +782,7 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
                 }
             }
         }
+        if (sleepSheetOpen) SleepTimerSheet(prefs, { sleepSheetOpen = false })
         if (episodeSheetOpen && work.chapters.size > 1) {
             VideoEpisodeSheet(
                 store = store,

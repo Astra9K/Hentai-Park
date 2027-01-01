@@ -46,18 +46,43 @@ private const val MAX_BACKUP_BYTES = 128L * 1024 * 1024
 
 private suspend fun stageBackup(context: Context, uri: Uri, file: File) {
     requireNotNull(context.contentResolver.openInputStream(uri)).use { input ->
-        file.outputStream().use { output ->
-            val buffer = ByteArray(64 * 1024)
-            var remaining = MAX_BACKUP_BYTES
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining + 1).toInt())
-                if (count < 0) break
-                require(count <= remaining)
-                output.write(buffer, 0, count)
-                remaining -= count
-            }
+        writeBackup(input, file)
+    }
+}
+
+private suspend fun writeBackup(input: java.io.InputStream, file: File) {
+    file.outputStream().use { output ->
+        val buffer = ByteArray(64 * 1024)
+        var remaining = MAX_BACKUP_BYTES
+        while (true) {
+            currentCoroutineContext().ensureActive()
+            val count = input.read(buffer, 0, minOf(buffer.size.toLong(), remaining + 1).toInt())
+            if (count < 0) break
+            require(count <= remaining)
+            output.write(buffer, 0, count)
+            remaining -= count
         }
+        output.fd.sync()
+    }
+}
+
+// Publish only a complete copy. A hard link fails atomically if the name is taken.
+private suspend fun copyLegacyBackup(context: Context, source: File) {
+    require(source.parentFile == legacyBackupDirectory(context))
+    val original = checkedBackup(context, source)
+    val size = original.length()
+    require(size in 1..MAX_BACKUP_BYTES)
+    val dir = backupDirectory(context)
+    check(dir.mkdirs() || dir.isDirectory)
+    val temp = File.createTempFile("legacy-", ".tmp", dir)
+    try {
+        original.inputStream().use { writeBackup(it, temp) }
+        check(temp.length() == size)
+        temp.setLastModified(original.lastModified())
+        currentCoroutineContext().ensureActive()
+        android.system.Os.link(temp.path, File(dir, original.name).path)
+    } finally {
+        temp.delete()
     }
 }
 
@@ -219,7 +244,7 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
     val saver=rememberDocumentSaver { saved -> if(saved!=null) error=if(saved) "已保存" else "保存失败，请重试" }
     var restoreFile by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteFile by rememberSaveable { mutableStateOf<String?>(null) }
-    var deleting by remember { mutableStateOf(false) }
+    var changingFile by remember { mutableStateOf(false) }
     var external by rememberSaveable { mutableStateOf<String?>(null) }
     val externalInfo by produceState<Pair<String,Long?>?>(null, external) {
         value = null
@@ -263,18 +288,18 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
             verticalArrangement = Arrangement.spacedBy(ParkGap.s)) {
             item { Column(verticalArrangement = Arrangement.spacedBy(ParkGap.m)) {
             FlowRow( horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ParkTool(prefs.tr("创建备份"), R.drawable.add_action, active == null) {
+                ParkTool(prefs.tr("创建备份"), R.drawable.add_action, active == null && !changingFile) {
                     credentials = false
                     encrypted = true
                     choose = true
                 }
-                ParkTool(prefs.tr("选择备份文件"), R.drawable.folder_action, active == null) {
+                ParkTool(prefs.tr("选择备份文件"), R.drawable.folder_action, active == null && !changingFile) {
                     pick.launch(arrayOf("*/*"))
                 }
             }
             Text(prefs.tr("换机时，请创建备份并在新设备上用备份密码恢复。"),
                 style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            if (active!=null) LinearProgressIndicator(Modifier.fillMaxWidth())
+            if (active!=null || changingFile) LinearProgressIndicator(Modifier.fillMaxWidth())
             val intervals=mapOf(0 to "关",12 to "每 12 小时",24 to "每天",72 to "每 3 天",168 to "每周")
             SettingsGroup(footer = prefs.tr("新自动备份使用本机密钥加密，仅可在本机恢复。")) {
             SettingChoice(prefs.tr("自动备份"), prefs.backupHours, intervals.mapValues { prefs.tr(it.value) }, enabled = true) {
@@ -291,7 +316,7 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
             } }
             items(files, key = { it.file.path }) { (file, modified, bytes, protection) ->
                 var menu by remember { mutableStateOf(false) }
-                ListItem(modifier=Modifier.clickable(enabled=active==null && !deleting){restoreFile=file.path},headlineContent={
+                ListItem(modifier=Modifier.clickable(enabled=active==null && !changingFile){restoreFile=file.path},headlineContent={
                     Text(java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.MEDIUM, java.text.DateFormat.SHORT)
                         .format(Date(modified)) + " · " + android.text.format.Formatter.formatShortFileSize(context, bytes))
                 }, supportingContent = {
@@ -306,7 +331,7 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
                     }
                 }, trailingContent={
                     Box {
-                        IconButton(enabled=active==null && !deleting,onClick={menu=true}) {
+                        IconButton(enabled=active==null && !changingFile,onClick={menu=true}) {
                             Icon(painterResource(R.drawable.more_action), prefs.tr("更多") + " · " + file.name)
                         }
                         ParkDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
@@ -315,6 +340,23 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
                                 context.getSystemService(ClipboardManager::class.java)
                                     .setPrimaryClip(ClipData.newPlainText("", file.name))
                                 android.widget.Toast.makeText(context, prefs.tr("已复制"), android.widget.Toast.LENGTH_SHORT).show()
+                            }
+                            if (file.parentFile != dir) {
+                                ParkMenuItem(prefs.tr("复制到内部存储"), R.drawable.folder_action) {
+                                    menu = false
+                                    changingFile = true
+                                    scope.launch {
+                                        try {
+                                            withContext(Dispatchers.IO) { copyLegacyBackup(context, file) }
+                                            error = "备份已保存"
+                                        } catch (e: CancellationException) { throw e }
+                                        catch (e: android.system.ErrnoException) {
+                                            error = if (e.errno == android.system.OsConstants.EEXIST)
+                                                "内部存储已有同名备份" else "操作失败，请重试"
+                                        } catch (_: Exception) { error = "操作失败，请重试" }
+                                        finally { changingFile = false; revision++ }
+                                    }
+                                }
                             }
                             ParkMenuItem(prefs.tr("保存"), R.drawable.save_action) {
                                 menu = false
@@ -394,12 +436,12 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
     }) {Text(prefs.tr("创建"))}})
     deleteFile?.let { path ->
         AlertDialog(
-            onDismissRequest={ if (!deleting) deleteFile=null },
+            onDismissRequest={ if (!changingFile) deleteFile=null },
             title={ Text(prefs.tr("删除备份？")) },
             text={ Text(if (File(path).parentFile == dir) File(path).name else path) },
-            dismissButton={TextButton(enabled=!deleting,onClick={deleteFile=null}){Text(prefs.tr("取消"))}},
-            confirmButton={TextButton(enabled=!deleting,onClick={
-                deleting=true
+            dismissButton={TextButton(enabled=!changingFile,onClick={deleteFile=null}){Text(prefs.tr("取消"))}},
+            confirmButton={TextButton(enabled=!changingFile,onClick={
+                changingFile=true
                 error=null
                 scope.launch {
                     try {
@@ -408,7 +450,7 @@ internal fun Backups(store: ProgressStore, prefs: ReaderPreferences, restored: (
                         }
                     } catch (cancel: CancellationException) { throw cancel }
                     catch (_:Exception) { error="删除失败，请重试" }
-                    finally { deleting=false;deleteFile=null;revision++ }
+                    finally { changingFile=false;deleteFile=null;revision++ }
                 }
             }){Text(prefs.tr("删除"),color=MaterialTheme.colorScheme.error)}}
         )

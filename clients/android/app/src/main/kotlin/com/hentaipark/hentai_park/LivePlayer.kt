@@ -131,6 +131,7 @@ internal fun LivePlayer(
     // 弹幕默认开启（对齐 v0.15.6 `_chatEnabled = true`）
     var chat by rememberSaveable { mutableStateOf(true) }
     var choosingArea by remember { mutableStateOf(false) }
+    var choosingSleep by remember { mutableStateOf(false) }
     var translation by rememberSaveable { mutableStateOf(PageTranslation.Default) }
     var displayMode by rememberSaveable(source, work) { mutableStateOf(VideoDisplay.Inline) }
     val barMemory = remember(source, work) { SystemBarMemory() }
@@ -232,6 +233,11 @@ internal fun LivePlayer(
         else if (player.currentMediaItem != null && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             player.playWhenReady = wanted
         }
+    }
+
+    SleepTimerEffect(prefs) {
+        wanted = false
+        player.pause()
     }
 
     LaunchedEffect(source, work, retry, line) {
@@ -349,6 +355,8 @@ internal fun LivePlayer(
                                             VideoDisplay.Portrait else VideoDisplay.Landscape
                                     }
                                     onQuality = { index -> line = index }
+                                    onSleepTimer = { choosingSleep = true }
+                                    sleepStatus = { SleepTimer.label(prefs) }
                                     this.volume = ::streamVolume
                                     this.changeVolume = ::changeVolume
                                     this.mute = ::mute
@@ -438,6 +446,8 @@ internal fun LivePlayer(
             }
         }
     }
+
+    if (choosingSleep) SleepTimerSheet(prefs, { choosingSleep = false }, allowAfterCurrent = false)
 
     if (choosingArea) {
         AdaptiveSheet(onDismiss = { choosingArea = false }, prefs = prefs, maxHeightFraction = 0.5f) {
@@ -575,6 +585,7 @@ internal fun OfflineVideoPlayer(
     var failed by remember(asset.path) { mutableStateOf(false) }
     var attempt by remember(asset.path) { mutableIntStateOf(0) }
     var wanted by remember { mutableStateOf(true) }
+    var choosingSleep by remember { mutableStateOf(false) }
 
     val player = remember(asset.path, attempt) {
         createParkPlayer(context).apply {
@@ -643,6 +654,12 @@ internal fun OfflineVideoPlayer(
             }
         }
         val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_ENDED && SleepTimer.finishCurrent()) {
+                    wanted = false
+                    player.pause()
+                }
+            }
             override fun onPlayerError(error: PlaybackException) { failed = true }
         }
         player.addListener(listener)
@@ -658,6 +675,12 @@ internal fun OfflineVideoPlayer(
         if (appLocked) player.pause()
         else if (lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) player.playWhenReady = wanted
     }
+
+    SleepTimerEffect(prefs) {
+        wanted = false
+        player.pause()
+    }
+    if (choosingSleep) SleepTimerSheet(prefs, { choosingSleep = false })
 
     val menuColors = rememberVideoMenuColors()
     val hostActivity = requireNotNull(activity)
@@ -704,6 +727,8 @@ internal fun OfflineVideoPlayer(
                                     VideoDisplay.Portrait else VideoDisplay.Landscape
                             }
                             onSpeed = { speed = it }
+                            onSleepTimer = { choosingSleep = true }
+                            sleepStatus = { SleepTimer.label(prefs) }
                             this.volume = ::streamVolume
                             this.changeVolume = ::changeVolume
                             this.mute = ::mute

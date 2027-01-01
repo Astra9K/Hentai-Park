@@ -1,5 +1,6 @@
 package com.hentaipark.hentai_park
 
+import android.media.AudioManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -101,8 +102,11 @@ internal data class MovieClip(
     val item: JSONObject,
     val attachment: JSONObject? = null,
     val videoIndex: Int? = null,
+    /** Set only in a mixed stream, where ids from different sites can collide. */
+    val source: String? = null,
+    val resolve: Boolean = false,
 ) {
-    val identity get() = work to (videoIndex?.let { "postVideo:$it" } ?: episode)
+    val identity get() = (source?.let { "$it\n$work" } ?: work) to (videoIndex?.let { "postVideo:$it" } ?: episode)
     val coverUrl: String
         get() = attachment?.optString("preview")?.takeIf { it.isNotBlank() }
             ?: item.optString("cover")
@@ -134,7 +138,7 @@ internal fun postClips(rows: List<JSONObject>): List<MovieClip> = rows.flatMap {
 }
 
 @Composable
-private fun ApplyDarkSystemBars(window: android.view.Window?, view: android.view.View, lifecycle: Lifecycle) {
+internal fun ApplyDarkSystemBars(window: android.view.Window?, view: android.view.View, lifecycle: Lifecycle) {
     val windowFocusCount = LocalWindowFocusCount.current
     DisposableEffect(window, view, lifecycle, windowFocusCount) {
         fun showDarkBars() {
@@ -403,7 +407,7 @@ internal fun PostVideoSequence(
 }
 
 @Composable
-private fun ShortVideoTailContent(
+internal fun ShortVideoTailContent(
     prefs: ReaderPreferences,
     loading: Boolean,
     error: String?,
@@ -506,7 +510,7 @@ private fun ShortVideoInfoButton(
 }
 
 @Composable
-private fun ShortVideoTopBar(
+internal fun ShortVideoTopBar(
     title: String,
     prefs: ReaderPreferences,
     showInfo: Boolean,
@@ -525,6 +529,12 @@ private fun ShortVideoTopBar(
     onDramaEpisodesClick: (() -> Unit)? = null,
     autoplay: Boolean = false,
     toggleAutoplay: (() -> Unit)? = null,
+    onSleepTimer: (() -> Unit)? = null,
+    browseSaved: ((Boolean) -> Unit)? = null,
+    muted: Boolean = false,
+    onMuted: ((Boolean) -> Unit)? = null,
+    gestureMode: Boolean = false,
+    onGestureMode: (() -> Unit)? = null,
     extraActions: (@Composable (() -> Unit) -> Unit)? = null,
 ) {
     var menu by remember { mutableStateOf(false) }
@@ -572,6 +582,29 @@ private fun ShortVideoTopBar(
                         }
                     }
                 } else {
+                    if (onDramaSpeedClick != null) {
+                        TextButton(onClick = onDramaSpeedClick) {
+                            Text(speedText(dramaSpeed), color = Color.White, style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                    if (onMuted != null) {
+                        IconButton(onClick = { onMuted(!muted) }) {
+                            Icon(
+                                painterResource(if (muted) R.drawable.video_muted else R.drawable.video_volume),
+                                prefs.tr(if (muted) "取消静音" else "静音"),
+                                tint = Color.White,
+                            )
+                        }
+                    }
+                    if (onGestureMode != null) {
+                        IconButton(onClick = onGestureMode) {
+                            Icon(
+                                painterResource(R.drawable.video_gestures),
+                                prefs.tr("手势操作模式"),
+                                tint = if (gestureMode) MaterialTheme.colorScheme.primary else Color.White,
+                            )
+                        }
+                    }
                     if (onToggleBlocked != null) {
                         IconButton(onClick = onToggleBlocked) {
                             Icon(
@@ -590,14 +623,28 @@ private fun ShortVideoTopBar(
                         }
                     }
                 }
-                if (!drama || extraActions != null) {
+                val hasMenu = !drama || extraActions != null
+                if (!hasMenu && onSleepTimer != null) {
+                    IconButton(onClick = onSleepTimer) {
+                        Icon(painterResource(R.drawable.sleep_timer), prefs.tr("睡眠定时"), tint = Color.White)
+                    }
+                }
+                if (hasMenu) {
                     Box {
                         IconButton(onClick = { menu = true }) {
                             Icon(painterResource(R.drawable.more_action), prefs.tr("更多"), tint = Color.White)
                         }
                         ParkDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             extraActions?.invoke { menu = false }
-                            val hasTop = onRefresh != null || toggleAutoplay != null
+                            if (browseSaved != null) {
+                                ParkMenuItem(prefs.tr("收藏"), R.drawable.nav_favorites) {
+                                    menu = false; browseSaved(false)
+                                }
+                                ParkMenuItem(prefs.tr("历史"), R.drawable.restore_order) {
+                                    menu = false; browseSaved(true)
+                                }
+                            }
+                            val hasTop = onRefresh != null || toggleAutoplay != null || onSleepTimer != null || browseSaved != null
                             if (onRefresh != null) {
                                 ParkMenuItem(prefs.tr("刷新"), R.drawable.refresh_action) {
                                     menu = false; onRefresh()
@@ -609,6 +656,12 @@ private fun ShortVideoTopBar(
                                     icon = R.drawable.replay_action,
                                     trailing = { Switch(checked = autoplay, onCheckedChange = null) },
                                 ) { menu = false; toggleAutoplay() }
+                            }
+                            if (onSleepTimer != null) {
+                                ParkMenuItem(
+                                    label = listOfNotNull(prefs.tr("睡眠定时"), SleepTimer.label(prefs)).joinToString(" · "),
+                                    icon = R.drawable.sleep_timer,
+                                ) { menu = false; onSleepTimer() }
                             }
                             if (onShortSettings != null || onSiteSettings != null) {
                                 ParkMenuSection(prefs.tr("设置"), showDivider = hasTop)
@@ -895,13 +948,20 @@ internal fun VerticalMovies(
     onSettingsChanged: (() -> Unit)? = null,
     dramaWork: LibraryWork? = null,
     moveWork: ((Int) -> Unit)? = null,
+    siteOf: ((String) -> JSONObject?)? = null,
+    imagesOf: ((String) -> SourceImages?)? = null,
+    muted: Boolean = false,
+    onMuted: ((Boolean) -> Unit)? = null,
+    browseSaved: ((Boolean) -> Unit)? = null,
 ) {
     if (clips.isEmpty()) return
-    if (prefs.verticalPlaybackMode == "ask") {
+    // 站点视频默认使用沉浸模式，不询问。用户明确选过标准模式时仍按其选择。
+    val verticalMode = if (siteOf != null && prefs.verticalPlaybackMode == "ask") "immersive" else prefs.verticalPlaybackMode
+    if (verticalMode == "ask") {
         VerticalModePrompt(prefs, back)
         return
     }
-    val immersive = prefs.verticalPlaybackMode == "immersive"
+    val immersive = verticalMode == "immersive"
     val context = LocalContext.current.applicationContext
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -947,11 +1007,17 @@ internal fun VerticalMovies(
     val onTail = hasTail && settledPage >= feed.size
     val current = if (onTail) null else feed[settledPage.coerceIn(feed.indices)]
     val playback = feed.getOrNull(activePage)
+    // 混合流里每条视频都属于自己的站点，收藏、历史、下载和评论都跟着当前这条走。
+    val mixed = siteOf != null
+    val clipSource = current?.source ?: source
+    val clipSite = if (siteOf != null) siteOf(clipSource) else site
+    val adjustableSpeed = drama || mixed
     val slots = remember { mutableStateMapOf<Pair<String, String>, ClipSlot>() }
     val recent = remember { mutableStateListOf<Pair<String, String>>() }
     val active = current?.let { slots[it.identity] }
     val keep = if (drama) 2 else prefs.shortRetain
-    val ahead = if (drama) 1 else prefs.shortPreload
+    // 站点视频用自己的预加载数，省流量模式下不预加载。
+    val ahead = if (drama) 1 else if (mixed) (if (prefs.dataSaver) 0 else prefs.siteVideoPreload) else prefs.shortPreload
     val pool = if (drama) 3 else 1 + ahead + keep
     val permits = remember(ahead, keep) { Semaphore(pool) }
     val preparing = remember { Semaphore(2) }
@@ -970,8 +1036,11 @@ internal fun VerticalMovies(
     var showSiteSettings by remember { mutableStateOf(false) }
     var showDramaEpisodes by remember { mutableStateOf(false) }
     var showDramaSpeed by remember { mutableStateOf(false) }
+    var showSleepTimer by remember { mutableStateOf(false) }
+    var gestureMode by rememberSaveable(source) { mutableStateOf(false) }
+    val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
     var seekRevision by remember(current?.identity) { mutableIntStateOf(0) }
-    val modalOpen = showComments || showSiteSettings || showWorkActions || showDramaEpisodes || showDramaSpeed
+    val modalOpen = showComments || showSiteSettings || showWorkActions || showDramaEpisodes || showDramaSpeed && drama
     val playbackVisible = foreground && !appLocked && !modalOpen && !dragging && playback != null &&
         (!drama || !pager.isScrollInProgress)
     // 手动翻页、预测页回弹都保留用户的暂停意图。
@@ -1004,8 +1073,8 @@ internal fun VerticalMovies(
         focused(clip)
         try {
             favorite = withContext(Dispatchers.IO) {
-                if (prefs.incognito) store.isFavorite(source, clip.work)
-                else store.saveWorkSummary(source, clip.item.toString(), null)
+                if (prefs.incognito) store.isFavorite(clip.source ?: source, clip.work)
+                else store.saveWorkSummary(clip.source ?: source, clip.item.toString(), null)
             }
         } catch (e: CancellationException) {
             throw e
@@ -1031,8 +1100,8 @@ internal fun VerticalMovies(
             slot.retry()
         }
     }
-    LaunchedEffect(drama, dramaSpeed, active?.player) {
-        if (drama) active?.player?.setPlaybackSpeed(dramaSpeed)
+    LaunchedEffect(adjustableSpeed, dramaSpeed, active?.player) {
+        if (adjustableSpeed) active?.player?.setPlaybackSpeed(dramaSpeed)
     }
     // 只有连续稳定播放两秒才释放旧集。暂停、缓冲、退后台或重新选集都会取消倒计时。
     LaunchedEffect(current?.identity, active?.playing, foreground, wantsPlay) {
@@ -1046,6 +1115,10 @@ internal fun VerticalMovies(
         if (!allowAdvance || active?.ended != true) return@LaunchedEffect
         snapshotFlow { pager.isScrollInProgress }.first { !it }
         if (pager.settledPage != settledPage || !active.ended) return@LaunchedEffect
+        if (SleepTimer.finishCurrent()) {
+            wantsPlay = false
+            return@LaunchedEffect
+        }
         when {
             drama && !autoplay -> wantsPlay = false
             !autoplay -> active.player?.seekTo(0L)
@@ -1054,6 +1127,7 @@ internal fun VerticalMovies(
             else -> wantsPlay = false
         }
     }
+    SleepTimerEffect(prefs) { wantsPlay = false }
     val desired = buildList {
         if (current != null) add(current)
         for (id in prior) feed.find { it.identity == id }?.let { add(it) }
@@ -1084,16 +1158,26 @@ internal fun VerticalMovies(
         // 许可从发起解析一直持有到播放器与媒体路由全部释放；取消中的实例也计入额度。
         LaunchedEffect(slot) {
             permits.withPermit {
+                val ready = try {
+                    resolveClip(context, clip)
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    slot.problem = e as? SourceFailure
+                    slot.failed = true
+                    return@withPermit
+                }
+                slot.episode = ready.episode
                 prepareClip(
                     context = context,
-                    source = source,
-                    clip = clip,
+                    source = clip.source ?: source,
+                    clip = ready,
                     prefs = prefs,
                     slot = slot,
                     preparing = preparing.takeUnless { clip.identity == current?.identity },
                     offline = store.takeIf { dramaWork?.downloaded == true },
                     pool = pool,
-                    initialSpeed = if (drama) dramaSpeed else 1f,
+                    initialSpeed = if (adjustableSpeed) dramaSpeed else 1f,
                 )
             }
         }
@@ -1109,8 +1193,14 @@ internal fun VerticalMovies(
             onDispose { slot.visited = false }
         }
         val selected = clip.identity == playback?.identity
-        LaunchedEffect(slot.player, autoplay) {
-            slot.player?.repeatMode = if (autoplay || drama) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+        // 单条循环不会产生结束状态，选了播完即停时先关掉循环。
+        LaunchedEffect(slot.player, autoplay, SleepTimer.afterCurrent) {
+            slot.player?.repeatMode = if (autoplay || drama || SleepTimer.afterCurrent) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+        }
+        // 先定音量再开始播放，预加载的视频也一样，切过去不会漏出声音。
+        DisposableEffect(slot.player, muted) {
+            slot.player?.volume = if (muted) 0f else 1f
+            onDispose { }
         }
         DisposableEffect(selected, slot.player, playbackVisible, playRequested) {
             val p = slot.player
@@ -1138,6 +1228,7 @@ internal fun VerticalMovies(
 
     // 硬件键盘导航：上下/翻页键切条，空格切换播放暂停
     val switchWork by rememberUpdatedState(moveWork)
+    val unmute by rememberUpdatedState { if (muted) onMuted?.invoke(false) }
     val step by rememberUpdatedState<(Int) -> Unit> { direction ->
         val change = switchWork
         if (change != null) change(direction)
@@ -1165,6 +1256,11 @@ internal fun VerticalMovies(
                         if (event.repeatCount == 0) togglePlayback()
                         true
                     }
+                    // 按音量加键说明想听声音。音量本身仍由系统调整。
+                    KeyEvent.KEYCODE_VOLUME_UP -> {
+                        unmute()
+                        false
+                    }
                     else -> false
                 }
             } else false
@@ -1177,24 +1273,28 @@ internal fun VerticalMovies(
     val resolvedTitle = scopeTitle?.takeIf { it.isNotBlank() }
         ?: site?.optString("name")?.takeIf { it.isNotBlank() }
         ?: prefs.tr("短视频")
-    val capabilities = site?.optJSONObject("capabilities")
+    val clipTitle = if (!mixed) resolvedTitle else clipSite?.optString("name")?.takeIf { it.isNotBlank() }
+        ?: catalog.firstOrNull { it.optString("key") == clipSource }?.optString("name")?.takeIf { it.isNotBlank() }
+        ?: resolvedTitle
+    val playableEpisode = active?.episode ?: current?.episode.orEmpty()
+    val capabilities = clipSite?.optJSONObject("capabilities")
     val canComment = (immersive || !drama) && capabilities?.optBoolean("comments") == true &&
         current?.item?.opt("commentsAvailable") != false
     val canInteract = !drama && capabilities?.optBoolean("interaction") == true
     @Composable fun ClipDownload(tint: Color) {
-        if (current == null || dramaWork?.downloaded == true) return
-        val book = remember(source, current) {
+        if (current == null || dramaWork?.downloaded == true || current.resolve && active?.episode == null) return
+        val book = remember(clipSource, current, playableEpisode) {
             val isPost = current.attachment != null || current.item.optString("presentation") == "post"
             val media = if (isPost) "article" else "video"
-            val domain = current.item.optString("contentDomain").ifBlank { site?.optString("category").orEmpty().ifBlank { "shortvideo" } }
+            val domain = current.item.optString("contentDomain").ifBlank { clipSite?.optString("category").orEmpty().ifBlank { "shortvideo" } }
             DownloadBook(
-                source = source,
+                source = clipSource,
                 work = current.work,
                 title = dramaWork?.title ?: current.title.ifBlank { current.work },
                 media = media,
                 domain = dramaWork?.contentDomain ?: domain,
                 cover = current.coverUrl.ifBlank { null },
-                singleChapterId = if (isPost || drama) null else current.episode,
+                singleChapterId = if (isPost || drama) null else playableEpisode,
             )
         }
         CompositionLocalProvider(LocalContentColor provides tint) {
@@ -1210,7 +1310,7 @@ internal fun VerticalMovies(
                 DetailDownload(
                     store = store,
                     book = book,
-                    episodes = dramaWork?.chapters ?: listOf(OfflineChapter(current.episode, current.title)),
+                    episodes = dramaWork?.chapters ?: listOf(OfflineChapter(playableEpisode, current.title)),
                     prefs = prefs,
                     filled = false,
                     tint = tint,
@@ -1232,7 +1332,7 @@ internal fun VerticalMovies(
         WorkFavoriteAction(
             store = store,
             prefs = prefs,
-            source = source,
+            source = clipSource,
             id = current.work,
             summary = current.item,
             favorite = favorite,
@@ -1283,7 +1383,8 @@ internal fun VerticalMovies(
                 Box(Modifier.fillMaxSize().background(Color.Black)) {
                     // 预加载和最近看过的页面提前组合，先有真实画面再解码。部分解码器从占位画面切过来只有黑屏。
                     // VerticalPager handles touch scrolling, but does not drag with the primary mouse button.
-                    val gesture = Modifier.pointerInput(source, dramaWork?.workId, moveWork != null) {
+                    val gesture = Modifier.pointerInput(source, dramaWork?.workId, moveWork != null, gestureMode) {
+                        if (gestureMode) return@pointerInput
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val mouse = down.type == PointerType.Mouse
@@ -1329,7 +1430,7 @@ internal fun VerticalMovies(
                         }
                     }
                     VerticalPager(pager, Modifier.fillMaxSize().then(wheel).then(gesture),
-                        userScrollEnabled = moveWork == null, beyondViewportPageCount = maxOf(ahead, keep)) { index ->
+                        userScrollEnabled = moveWork == null && !gestureMode, beyondViewportPageCount = maxOf(ahead, keep)) { index ->
                         if (hasTail && index >= feed.size) {
                             ShortVideoTailContent(
                                 prefs = prefs,
@@ -1369,9 +1470,10 @@ internal fun VerticalMovies(
                                     modifier = Modifier.fillMaxSize(),
                                 )
                             }
-                            if (nearby && !frameShown && dramaWork?.downloaded != true && clip.coverUrl.isNotBlank() && images != null) {
+                            if (nearby && !frameShown && dramaWork?.downloaded != true && clip.coverUrl.isNotBlank() &&
+                                (imagesOf?.invoke(clip.source ?: source) ?: images) != null) {
                                 OnlinePicture(
-                                    images = images,
+                                    images = imagesOf?.invoke(clip.source ?: source) ?: images,
                                     url = clip.coverUrl,
                                     title = clip.title,
                                     prefs = prefs,
@@ -1409,6 +1511,9 @@ internal fun VerticalMovies(
                                                 player = player,
                                                 prefs = prefs,
                                                 overlayTouch = overlayTouch,
+                                                getVolume = if (gestureMode) ({ audio.mediaVolume() }) else null,
+                                                setVolume = if (gestureMode) ({ unmute(); audio.setMediaVolume(it) }) else null,
+                                                volumeAnywhere = gestureMode,
                                                 onToggleControls = { togglePlayback() },
                                                 onTogglePlay = { togglePlayback() },
                                                 onHint = { gestureHint.value = it },
@@ -1476,7 +1581,7 @@ internal fun VerticalMovies(
                             contentAlignment = Alignment.Center,
                         ) {
                             key(current.identity) {
-                                SourceRetry(source, prefs, active.problem, "媒体播放失败", active.original) {
+                                SourceRetry(clipSource, prefs, active.problem, "媒体播放失败", active.original) {
                                     if (current.attachment != null && refresh != null) refresh() else active.retry()
                                 }
                             }
@@ -1485,7 +1590,7 @@ internal fun VerticalMovies(
 
                     // Top bar (always keeps Back + title visible; hides extra buttons in clean mode)
                     ShortVideoTopBar(
-                        title = resolvedTitle,
+                        title = clipTitle,
                         prefs = prefs,
                         showInfo = !clean,
                         drama = drama,
@@ -1501,7 +1606,16 @@ internal fun VerticalMovies(
                         dramaSpeed = dramaSpeed,
                         autoplay = autoplay,
                         toggleAutoplay = if (immersive || !drama) { { autoplay = !autoplay } } else null,
-                        onDramaSpeedClick = if (drama) { { showDramaSpeed = true } } else null,
+                        onSleepTimer = { showSleepTimer = true },
+                        onDramaSpeedClick = if (adjustableSpeed) { { showDramaSpeed = true } } else null,
+                        browseSaved = browseSaved,
+                        muted = muted,
+                        onMuted = onMuted,
+                        gestureMode = gestureMode,
+                        onGestureMode = if (!mixed) null else { ->
+                            gestureMode = !gestureMode
+                            showParkToast(context, prefs.tr(if (gestureMode) "左右滑动调进度，上下滑动调音量" else "上下滑动切换视频"))
+                        },
                         extraActions = if (immersive && current != null) { close ->
                             if (dramaWork?.downloaded != true && (current.attachment != null ||
                                     current.item.optString("presentation") == "post" || capabilities?.optBoolean("videos", true) != false)) {
@@ -1624,7 +1738,11 @@ internal fun VerticalMovies(
                                     }
 
                                     if (immersive) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) { SocialActions() }
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            // 站点视频默认沉浸播放，下载放在收藏旁边。
+                                            if (mixed) ClipDownload(Color.White)
+                                            SocialActions()
+                                        }
                                     } else if (!drama) {
                                         Spacer(Modifier.width(ParkGap.s))
                                         Row(verticalAlignment = Alignment.CenterVertically) { StandardClipActions() }
@@ -1676,16 +1794,16 @@ internal fun VerticalMovies(
 
                     // Modals hosted INSIDE this Dialog so they render cleanly above the video window
                     if (showWorkActions && current != null) {
-                        val sitesMap = remember(catalog, site, source) {
+                        val sitesMap = remember(catalog, clipSite, clipSource) {
                             buildMap {
                                 catalog.forEach { s -> put(s.optString("key"), s) }
-                                site?.let { put(source, it) }
+                                clipSite?.let { put(clipSource, it) }
                             }
                         }
                         WorkActions(
                             store = store,
                             prefs = prefs,
-                            source = source,
+                            source = clipSource,
                             id = current.work,
                             title = current.title.ifBlank { current.work },
                             sites = sitesMap,
@@ -1693,7 +1811,7 @@ internal fun VerticalMovies(
                                 showWorkActions = false
                                 scope.launch {
                                     favorite = runCatching {
-                                        withContext(Dispatchers.IO) { store.isFavorite(source, current.work) }
+                                        withContext(Dispatchers.IO) { store.isFavorite(clipSource, current.work) }
                                     }.getOrDefault(favorite)
                                 }
                             },
@@ -1702,9 +1820,9 @@ internal fun VerticalMovies(
                                 showWorkActions = false
                                 onOpenDetail?.invoke(current.item)
                             },
-                            openExisting = { _, targetId ->
+                            openExisting = { targetSource, targetId ->
                                 showWorkActions = false
-                                onOpenDetail?.invoke(JSONObject().put("id", targetId))
+                                onOpenDetail?.invoke(JSONObject().put("id", targetId).apply { if (mixed) put("source", targetSource) })
                             },
                             preview = current.item,
                             initialFavorite = favorite,
@@ -1713,12 +1831,12 @@ internal fun VerticalMovies(
                     }
 
                     if (showInteraction && current != null) {
-                        SiteInteractionDialog(source, current.work, prefs, current.item.optString("title", current.work)) { showInteraction = false }
+                        SiteInteractionDialog(clipSource, current.work, prefs, current.item.optString("title", current.work)) { showInteraction = false }
                     }
 
-                    if (showComments && current != null && site != null) {
+                    if (showComments && current != null && clipSite != null) {
                         val commentReader = rememberSiteReader(prefs)
-                        val commentPages = remember(source, current.work) { mutableStateListOf(CommentPage(null, emptyList())) }
+                        val commentPages = remember(clipSource, current.work) { mutableStateListOf(CommentPage(null, emptyList())) }
                         val commentState = rememberSaveableStateHolder()
                         Dialog(
                             onDismissRequest = { showComments = false },
@@ -1736,15 +1854,15 @@ internal fun VerticalMovies(
                                         Text(prefs.tr("评论"), style = MaterialTheme.typography.titleMedium)
                                     }
                                     DetailComments(
-                                        source = source,
+                                        source = clipSource,
                                         id = current.work,
                                         detail = current.item,
-                                        site = site,
+                                        site = clipSite,
                                         reader = commentReader,
                                         stack = commentPages,
                                         state = commentState,
                                         prefs = prefs,
-                                        images = images,
+                                        images = imagesOf?.invoke(clipSource) ?: images,
                                         onLink = {},
                                     )
                                 }
@@ -1757,7 +1875,7 @@ internal fun VerticalMovies(
                     }
 
                     if (showSiteSettings) {
-                        ShortVideoSiteSettingsDialog(source, prefs, { showSiteSettings = false }) {
+                        ShortVideoSiteSettingsDialog(clipSource, prefs, { showSiteSettings = false }) {
                             onSettingsChanged?.invoke()
                             refresh?.invoke()
                         }
@@ -1781,17 +1899,26 @@ internal fun VerticalMovies(
                         )
                     }
 
+                    if (showSleepTimer) SleepTimerSheet(prefs, { showSleepTimer = false }, darkTheme = true)
+
                     if (showDramaSpeed) {
-                        val speeds = listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+                        val speeds = if (mixed) listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 1.75f, 2f, 2.5f, 3f) else listOf(0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
                         AdaptiveSheet(onDismiss = { showDramaSpeed = false }, prefs = prefs, darkTheme = true) {
                             Column(
                                 Modifier
                                     .fillMaxWidth()
+                                    .verticalScroll(rememberScrollState())
                                     .padding(ParkGap.page)
                                     .navigationBarsPadding(),
                                 verticalArrangement = Arrangement.spacedBy(ParkGap.s),
                             ) {
-                                Text(prefs.tr("倍速"), style = MaterialTheme.typography.titleMedium)
+                                Text(prefs.tr("倍速") + if (mixed) " · " + speedText(dramaSpeed) else "",
+                                    style = MaterialTheme.typography.titleMedium)
+                                if (mixed) Slider(
+                                    value = dramaSpeed,
+                                    onValueChange = { dramaSpeed = (it * 20).roundToInt() / 20f },
+                                    valueRange = 0.2f..3f,
+                                )
                                 for (s in speeds) {
                                     val label = if (s % 1f == 0f) "${s.toInt()}x" else "${s}x"
                                     val selected = abs(dramaSpeed - s) < 0.01f
@@ -1816,6 +1943,20 @@ internal fun VerticalMovies(
     }
 }
 
+private fun speedText(speed: Float): String =
+    if (speed % 1f == 0f) "${speed.toInt()}x" else "${(speed * 100).roundToInt() / 100f}x"
+
+private fun AudioManager.mediaVolume(): Float =
+    getStreamVolume(AudioManager.STREAM_MUSIC).toFloat() / getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+
+private fun AudioManager.setMediaVolume(level: Float) {
+    // 勿扰模式可能拒绝修改音量。
+    runCatching {
+        setStreamVolume(AudioManager.STREAM_MUSIC,
+            (level.coerceIn(0f, 1f) * getStreamMaxVolume(AudioManager.STREAM_MUSIC)).roundToInt(), 0)
+    }
+}
+
 private enum class GestureDrag { SEEK, BRIGHTNESS, VOLUME }
 
 // 触摸先到翻页区，再到盖在上面的标题、按钮和进度条。等它们处理完，被接管的不算播放手势。
@@ -1835,13 +1976,14 @@ private fun Modifier.videoGestures(
     setBrightness: ((Float) -> Unit)? = null,
     getVolume: (() -> Float)? = null,
     setVolume: ((Float) -> Unit)? = null,
+    volumeAnywhere: Boolean = false,
     onToggleControls: () -> Unit,
     onTogglePlay: () -> Unit,
     onHint: (GestureHint?) -> Unit,
     onSeekPreview: ((Long?, Long) -> Unit)? = null,
     onSeekCommitted: (() -> Unit)? = null,
     onHaptic: (() -> Unit)? = null,
-): Modifier = pointerInput(player, prefs.videoLongPressSpeed, prefs.videoDoubleTapSeekSeconds, horizontalSeek) {
+): Modifier = pointerInput(player, prefs.videoLongPressSpeed, prefs.videoDoubleTapSeekSeconds, horizontalSeek, volumeAnywhere) {
     val handler = Handler(Looper.getMainLooper())
     var lastTap = 0L
     var tapX = 0f
@@ -1917,7 +2059,7 @@ private fun Modifier.videoGestures(
                                 if (player.isCurrentMediaItemSeekable && player.duration > 0) GestureDrag.SEEK else break
                             }
                             setBrightness != null && x0 < width / 3f -> GestureDrag.BRIGHTNESS
-                            setVolume != null && x0 > width * 2 / 3f -> GestureDrag.VOLUME
+                            setVolume != null && (volumeAnywhere || x0 > width * 2 / 3f) -> GestureDrag.VOLUME
                             else -> break
                         }
                     }

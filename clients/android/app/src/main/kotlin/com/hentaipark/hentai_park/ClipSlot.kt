@@ -22,6 +22,8 @@ internal class ClipSlot {
     var durationMs by mutableLongStateOf(0L)
     var original by mutableStateOf<PlaybackConfirmation?>(null)
     var problem by mutableStateOf<SourceFailure?>(null)
+    /** The playable episode, known only after an ordinary site has returned its detail. */
+    var episode by mutableStateOf<String?>(null)
     var retry: () -> Unit = {}
     var writer: PositionWriter? = null
     var visited = false

@@ -27,8 +27,7 @@ internal sealed class VoiceMiniPlayer : Grid
         Padding = new Thickness(16, 8, 16, 8);
         ColumnSpacing = 8;
         ColumnDefinitions.Add(new ColumnDefinition());
-        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        for (var i = 0; i < 3; i++) ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         _title = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
         Children.Add(_title);
         _toggle = ParkKit.TonalButton(L.Tr("暂停"), onClick: () =>
@@ -39,8 +38,12 @@ internal sealed class VoiceMiniPlayer : Grid
         });
         SetColumn(_toggle, 1);
         Children.Add(_toggle);
+        var sleep = ParkKit.TonalButton(L.Tr("睡眠定时"));
+        sleep.Flyout = SleepTimer.CreateMenu(allowAfterCurrent: true);
+        SetColumn(sleep, 2);
+        Children.Add(sleep);
         var close = ParkKit.TonalButton(L.Tr("关闭"), onClick: Stop);
-        SetColumn(close, 2);
+        SetColumn(close, 3);
         Children.Add(close);
     }
 
@@ -70,7 +73,9 @@ internal sealed class VoiceMiniPlayer : Grid
 
     private void Ended(MediaPlayer player, object args) => DispatcherQueue.TryEnqueue(() =>
     {
-        if (_current?.Audio.Player == player) Stop();
+        if (_current?.Audio.Player != player) return;
+        SleepTimer.FinishCurrent();
+        Stop();
     });
     private void Failed(MediaPlayer player, MediaPlayerFailedEventArgs args) => Ended(player, args);
 
