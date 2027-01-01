@@ -315,6 +315,8 @@
   "备份文件": "Archivo de copia",
   "备份来自更新版本的应用，请先升级": "Esta copia es de una versión más reciente de la app. Actualízala primero.",
   "备份目录": "Carpeta de copias",
+  "复制到内部存储": "Copiar al almacenamiento interno",
+  "内部存储已有同名备份": "Ya hay una copia con ese nombre en el almacenamiento interno",
   "复制": "Copiar",
   "复制分类": "Copiar categorías",
   "复制已读章节": "Copiar capítulos leídos",

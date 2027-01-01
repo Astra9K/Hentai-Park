@@ -315,6 +315,8 @@
   "备份文件": "Backup file",
   "备份来自更新版本的应用，请先升级": "This backup is from a newer app version. Update the app first.",
   "备份目录": "Backup folder",
+  "复制到内部存储": "Copy to internal storage",
+  "内部存储已有同名备份": "A backup with this name already exists in internal storage",
   "复制": "Copy",
   "复制分类": "Copy categories",
   "复制已读章节": "Copy read chapters",
