@@ -86,6 +86,7 @@ internal class VideoMenu(
         val recordLabel: String? = null,
         val recordEnabled: Boolean = true,
         val onRecord: (() -> Unit)? = null,
+        val upscale: (() -> Unit)? = null,
         val sleepStatus: String? = null,
         val onSleepTimer: (() -> Unit)? = null,
         val infoRows: List<Pair<String, String>>,
@@ -230,6 +231,9 @@ internal class VideoMenu(
             }
             if (!actions.recordEnabled) row.alpha = 0.4f
             rows.add(row)
+        }
+        actions.upscale?.let { cb ->
+            rows.add(linkRow(pal, R.drawable.tune, tr("实时超分"), tr(VideoUpscale.label(activity))) { done(); cb() })
         }
         actions.onSleepTimer?.let { cb ->
             rows.add(linkRow(pal, R.drawable.sleep_timer, tr("睡眠定时"), actions.sleepStatus) { done(); cb() })

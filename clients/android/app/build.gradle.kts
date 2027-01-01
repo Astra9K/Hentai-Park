@@ -164,6 +164,7 @@ dependencies {
     implementation("net.java.dev.jna:jna:5.18.1@aar")
     implementation("androidx.media3:media3-exoplayer:1.9.2")
     implementation("androidx.media3:media3-exoplayer-hls:1.9.2")
+    implementation("androidx.media3:media3-effect:1.9.2")
     implementation("androidx.media3:media3-ui:1.9.2")
     implementation("androidx.webkit:webkit:1.14.0")
 }

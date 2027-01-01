@@ -128,6 +128,15 @@ internal static class MediaPlayerView
             Background = isAudio ? c.Card : new SolidColorBrush(Microsoft.UI.Colors.Black),
         };
         playerSurface.Children.Add(playerElement);
+        VideoUpscale? upscale = null;
+        if (!isAudio && !isLive)
+        {
+            upscale = new VideoUpscale(audio.Player, playerSurface, value =>
+            {
+                AppSettings.Instance.VideoUpscale = value;
+                hostWindow.ShowToast(L.Tr("已自动降低超分档位"));
+            });
+        }
         Action<double>? layoutAudio = null;
         if (isAudio)
         {
@@ -440,6 +449,29 @@ internal static class MediaPlayerView
             speed.Flyout = rates;
             secondary.Children.Add(speed);
         }
+        if (upscale != null)
+        {
+            var button = MediaIconButton("\uE7F4", L.Tr("实时超分"));
+            var menu = new MenuFlyout();
+            var labels = new[] { "关", "效率", "均衡", "质量" };
+            button.Content = new TextBlock { Text = "SR", FontSize = 14, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
+            menu.Opening += (_, _) => choosingRate = true;
+            menu.Closed += (_, _) => { choosingRate = false; ShowControls(); };
+            for (int i = 0; i < labels.Length; i++)
+            {
+                int mode = i;
+                var item = new RadioMenuFlyoutItem { Text = L.Tr(labels[i]) };
+                menu.Opening += (_, _) => item.IsChecked = AppSettings.Instance.VideoUpscale == mode;
+                item.Click += (_, _) =>
+                {
+                    AppSettings.Instance.VideoUpscale = mode;
+                    upscale.SetLevel(mode);
+                };
+                menu.Items.Add(item);
+            }
+            button.Flyout = menu;
+            secondary.Children.Add(button);
+        }
         bool choosingSleep = false;
         var sleepButton = MediaIconButton("\uE708", L.Tr("睡眠定时"));
         var sleepMenu = SleepTimer.CreateMenu(allowAfterCurrent: !isLive);
@@ -465,7 +497,8 @@ internal static class MediaPlayerView
             // Allow space for transport (140) and both gaps (8) in audio mode,
             // or play, mute, rate, sleep timer and the four view commands in video mode.
             var width = e.NewSize.Width;
-            var available = isAudio ? (width - 148) / 2 - 44 : width - 364;
+            var upscaleWidth = upscale == null ? 0 : 44;
+            var available = isAudio ? (width - 148) / 2 - 44 : width - 364 - upscaleWidth;
             var compact = available < 56;
             compactVolumeLayout = compact;
             if (!compact && choosingVolume) volumeFlyout.Hide();
@@ -473,7 +506,7 @@ internal static class MediaPlayerView
             if (compact && volumeSlider.FocusState == FocusState.Keyboard) muteButton.Focus(FocusState.Keyboard);
             volumeSlider.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
             volumeSlider.Width = Math.Clamp(available, 56, 110);
-            var stack = width < (isAudio ? 340 : 348);
+            var stack = width < (isAudio ? 340 : 348 + upscaleWidth);
             Grid.SetRow(leading, stack && isAudio ? 1 : 0);
             Grid.SetColumnSpan(leading, stack && !isAudio ? 3 : 1);
             Grid.SetColumn(transport, stack ? 0 : 1);
@@ -549,6 +582,7 @@ internal static class MediaPlayerView
             if (!playerSurface.IsLoaded || playerElement.MediaPlayer == null) return;
             var session = audio.Player.PlaybackSession;
             var playing = session.PlaybackState == Windows.Media.Playback.MediaPlaybackState.Playing;
+            upscale?.CheckFrames(playing);
             if (playing) SavePosition(periodic: true);
             else if (wasPlaying == true && session.PlaybackState == Windows.Media.Playback.MediaPlaybackState.Paused) SavePosition();
             if (playing != wasPlaying)
@@ -1119,7 +1153,7 @@ internal static class MediaPlayerView
             var clip = new RectangleGeometry();
             var canvas = new Canvas { IsHitTestVisible = false, Clip = clip };
             canvas.SizeChanged += (_, e) => clip.Rect = new Windows.Foundation.Rect(0, 0, e.NewSize.Width, e.NewSize.Height);
-            playerSurface.Children.Insert(1, canvas);
+            playerSurface.Children.Insert(upscale == null ? 1 : 2, canvas);
             var motion = new Windows.UI.ViewManagement.UISettings();
             var lanes = new HashSet<int>();
             var toggle = ParkKit.TonalToggleButton(L.Tr("弹幕"), "\uE8BD");
@@ -1370,6 +1404,7 @@ internal static class MediaPlayerView
         void Opened(Windows.Media.Playback.MediaPlayer sender, object args) => rootGrid.DispatcherQueue.TryEnqueue(() =>
         {
             if (token.IsCancellationRequested || playback == null || sender.Source == null || opened) return;
+            upscale?.SetLevel(AppSettings.Instance.VideoUpscale);
             var resumingLine = changingLine;
             if (pendingRoute is { } ready)
             {
@@ -1577,6 +1612,7 @@ internal static class MediaPlayerView
                 playback = null;
                 return;
             }
+            upscale?.Dispose();
             audio.Dispose();
             // Revoking a native playback session can wait for outstanding network work.
             if (playback is { } old)

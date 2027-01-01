@@ -124,7 +124,12 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
     val writer = remember { PositionWriter(context, key, chapter.title, prefs.incognito || queue?.canSave?.invoke() == false) }
     val queueActions by rememberUpdatedState(queue)
     val selectChapter by rememberUpdatedState(select)
-    val player = remember { createParkPlayer(context).apply { setSeekParameters(SeekParameters.EXACT) } }
+    val player = remember {
+        createParkPlayer(context).apply {
+            setSeekParameters(SeekParameters.EXACT)
+            VideoUpscale.attach(context, this, prefs::tr, paged = false)
+        }
+    }
     var resume by remember { mutableLongStateOf(0L) }
     var positionLoaded by remember { mutableStateOf(false) }
     var wantedPlay by remember { mutableStateOf(true) }
@@ -292,6 +297,7 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
                 if (reason == Player.DISCONTINUITY_REASON_SEEK && !seeking.get()) save()
             }
             override fun onPlayerError(failure: PlaybackException) {
+                if (VideoUpscale.recover(context, player, failure)) return
                 // 优先尝试剩余候选线路，其次尝试回退网页播放（对齐 v0.15.6）
                 val nextLine = options.indices.firstOrNull { it != line && it !in triedLines }
                 if (!ready && nextLine != null && lines != null) {
@@ -654,6 +660,7 @@ private fun ChapterVideo(store:ProgressStore,work:LibraryWork,chapter:OfflineCha
                                 onOpenEpisodesSheet = { episodeSheetOpen = true }
                                 onQuality = { index -> switchLine(index) }
                                 onSpeed = { changeSpeed(it) }
+                                onUpscale = { view.post { VideoUpscale.choose(hostActivity, prefs::tr) } }
                                 onSleepTimer = { sleepSheetOpen = true }
                                 sleepStatus = { SleepTimer.label(prefs) }
                                 onScrub = { active ->

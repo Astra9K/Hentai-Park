@@ -66,6 +66,7 @@ internal suspend fun prepareClip(
     suspend fun attachAndPrepare(address: String?, resume: Long, file: BundleFile? = null): Boolean {
         val p = createParkPlayer(context, pool)
         player = p
+        VideoUpscale.attach(context, p, prefs::tr, true)
         if (initialSpeed != 1f) p.setPlaybackSpeed(initialSpeed)
         slot.writer = writer
         // 下面的 snapshotFlow 只能感知快照状态，普通变量改了它不会醒。
@@ -92,6 +93,7 @@ internal suspend fun prepareClip(
                 if (state == Player.STATE_ENDED) slot.save()
             }
             override fun onPlayerError(error: PlaybackException) {
+                if (VideoUpscale.recover(context, p, error)) return
                 lineFailed = true
                 if (lineReady) {
                     slot.problem = streamFailure(route)

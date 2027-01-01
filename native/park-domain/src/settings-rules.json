@@ -108,6 +108,7 @@
   "verticalPlaybackMode": {"choices": ["ask", "standard", "immersive"]},
   "siteVideoExcluded": "strings",
   "siteVideoMuted": "bool",
+  "videoUpscale": {"range": [0, 3], "integer": true},
   "siteVideoPreloadCount": {"range": [0, 5], "integer": true},
   "siteVideoSites": "strings",
   "shortVideoPreloadCount": {"range": [0, 20], "integer": true},

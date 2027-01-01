@@ -529,6 +529,7 @@ internal fun ShortVideoTopBar(
     onDramaEpisodesClick: (() -> Unit)? = null,
     autoplay: Boolean = false,
     toggleAutoplay: (() -> Unit)? = null,
+    onUpscale: (() -> Unit)? = null,
     onSleepTimer: (() -> Unit)? = null,
     browseSaved: ((Boolean) -> Unit)? = null,
     muted: Boolean = false,
@@ -623,7 +624,7 @@ internal fun ShortVideoTopBar(
                         }
                     }
                 }
-                val hasMenu = !drama || extraActions != null
+                val hasMenu = !drama || extraActions != null || onUpscale != null
                 if (!hasMenu && onSleepTimer != null) {
                     IconButton(onClick = onSleepTimer) {
                         Icon(painterResource(R.drawable.sleep_timer), prefs.tr("睡眠定时"), tint = Color.White)
@@ -656,6 +657,11 @@ internal fun ShortVideoTopBar(
                                     icon = R.drawable.replay_action,
                                     trailing = { Switch(checked = autoplay, onCheckedChange = null) },
                                 ) { menu = false; toggleAutoplay() }
+                            }
+                            if (onUpscale != null) {
+                                ParkMenuItem(prefs.tr("实时超分") + " · " + prefs.tr(VideoUpscale.label(LocalContext.current)), R.drawable.tune) {
+                                    menu = false; onUpscale()
+                                }
                             }
                             if (onSleepTimer != null) {
                                 ParkMenuItem(
@@ -1606,6 +1612,7 @@ internal fun VerticalMovies(
                         dramaSpeed = dramaSpeed,
                         autoplay = autoplay,
                         toggleAutoplay = if (immersive || !drama) { { autoplay = !autoplay } } else null,
+                        onUpscale = activity?.let { host -> { VideoUpscale.choose(host, prefs::tr) } },
                         onSleepTimer = { showSleepTimer = true },
                         onDramaSpeedClick = if (adjustableSpeed) { { showDramaSpeed = true } } else null,
                         browseSaved = browseSaved,

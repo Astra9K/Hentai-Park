@@ -64,7 +64,7 @@ public sealed class AppSettings
                 "novelShowStatus", "novelSpeechRate", "novelTapToPage", "novelTheme", "novelVolumeKeys",
             ],
             [SettingsDomain.ShortVideo] = ["verticalPlaybackMode", "shortVideoPreloadCount", "shortVideoRetainedCount", "siteVideoSites", "siteVideoMuted", "siteVideoPreloadCount"],
-            [SettingsDomain.Video] = ["danmakuArea", "voiceBackgroundPlayback"],
+            [SettingsDomain.Video] = ["videoUpscale", "danmakuArea", "voiceBackgroundPlayback"],
             [SettingsDomain.Network] =
             [
                 "dataSavingMode", "siteDnsFallback", "imageConcurrency", "cacheLimitMb",
@@ -520,6 +520,12 @@ public sealed class AppSettings
     {
         get => GetBool("siteDnsFallback", false);
         set => Set("siteDnsFallback", value);
+    }
+
+    public int VideoUpscale
+    {
+        get => Math.Clamp(GetInt32("videoUpscale", 0), 0, 3);
+        set => Set("videoUpscale", Math.Clamp(value, 0, 3));
     }
 
     public string VerticalPlaybackMode
