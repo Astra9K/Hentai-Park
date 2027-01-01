@@ -219,17 +219,26 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         save("verticalPlaybackMode", JSONObject.quote(mode))
         verticalPlaybackMode = mode
     }
-    /** Sites left out of the mixed video stream. Newly installed sites join by default. */
-    var siteVideoExcluded by mutableStateOf(data.optJSONArray("siteVideoExcluded").strings().toSet())
+    /** Sites confirmed for the mixed video stream. Empty until the first choice. */
+    var siteVideoSites by mutableStateOf(data.optJSONArray("siteVideoSites").strings().toSet())
         private set
-    suspend fun saveSiteVideoExcluded(sources: Set<String>) {
-        val before = siteVideoExcluded
-        siteVideoExcluded = sources
-        try {
-            save("siteVideoExcluded", org.json.JSONArray(sources))
-        } catch (e: StorageException) {
-            siteVideoExcluded = before
-        }
+    suspend fun saveSiteVideoSites(sources: Set<String>) {
+        save("siteVideoSites", org.json.JSONArray(sources))
+        siteVideoSites = sources
+    }
+    var siteVideoMuted by mutableStateOf(data.optBoolean("siteVideoMuted", true))
+        private set
+    suspend fun changeSiteVideoMuted(value: Boolean) {
+        save("siteVideoMuted", value.toString())
+        siteVideoMuted = value
+    }
+    /** Upcoming site videos prepared ahead. Separate from the short video feed's own count. */
+    var siteVideoPreload by mutableIntStateOf(data.optInt("siteVideoPreloadCount", 2).coerceIn(0, 5))
+        private set
+    suspend fun changeSiteVideoPreload(value: Int) {
+        require(value in 0..5)
+        save("siteVideoPreloadCount", value.toString())
+        siteVideoPreload = value
     }
     var shortPreload by mutableIntStateOf(data.optInt("shortVideoPreloadCount",2).coerceIn(0,20))
         private set

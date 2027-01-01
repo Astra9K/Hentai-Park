@@ -76,11 +76,14 @@ internal static class MediaPlayerView
         var clips = workQueue is { IsDrama: false } ? workQueue : null;
         var isShort = workQueue != null || articleVideos || domain is "shortvideo" or "aiDrama";
         var vertical = !voice && (workQueue != null || domain is "shortvideo" or "aiDrama");
-        if (vertical && AppSettings.Instance.VerticalPlaybackMode == "ask")
+        // 站点视频默认使用沉浸模式，不询问。用户明确选过标准模式时仍按其选择。
+        var verticalMode = AppSettings.Instance.VerticalPlaybackMode;
+        if (verticalMode == "ask" && workQueue?.IsMixed == true) verticalMode = "immersive";
+        if (vertical && verticalMode == "ask")
             return VerticalPlayback.Prompt(() => CreateMediaPlayerView(detail, episodeId, episodeTitle,
                 startPositionSec, hostWindow, offline, queueScope, replaceEpisode, timeline, previousPlayback,
                 videoOnly, startPaused, workQueue, preview, autoplay, bundle, articleChanged));
-        var immersive = vertical && AppSettings.Instance.VerticalPlaybackMode == "immersive";
+        var immersive = vertical && verticalMode == "immersive";
         var isLive = liveSource?.Manifest.Category == "live" && liveSource.Manifest.Capabilities.Videos;
         var chapters = bundle != null || articleVideos ? detail.Chapters ?? [] : detail.EffectiveChapters;
         var episodeKind = chapters.FirstOrDefault(chapter => chapter.Id == episodeId)?.Kind;
@@ -1378,13 +1381,16 @@ internal static class MediaPlayerView
                 // Resolve serially. Never open another media element or register speculative history.
                 try { if (clips != null) await clips.PrefetchAsync(episodeIndex + 2, token); }
                 catch (OperationCanceledException) { return; }
-                foreach (var delta in new[] { 1, 2, -1 })
+                var mixed = clips?.IsMixed == true;
+                var ahead = mixed ? AppSettings.Instance.SiteVideoAhead : AppSettings.Instance.ShortVideoAhead;
+                var behind = mixed ? Math.Min(ahead, 1) : AppSettings.Instance.ShortVideoBehind;
+                foreach (var delta in Enumerable.Range(1, ahead).Append(-1))
                 {
                     if (token.IsCancellationRequested || !hostWindow.OwnsActivePage(rootGrid) || hostWindow.IsGated ||
                         !AppSettings.Instance.MaySavePlayback(historyScope)) return;
                     int index = episodeIndex + delta;
-                    if (index < 0 || index >= (clips?.Items.Count ?? episodes.Count) || delta > AppSettings.Instance.ShortVideoAhead ||
-                        -delta > AppSettings.Instance.ShortVideoBehind || upcoming.ContainsKey(index)) continue;
+                    if (index < 0 || index >= (clips?.Items.Count ?? episodes.Count) || delta > ahead ||
+                        -delta > behind || upcoming.ContainsKey(index)) continue;
                     WorkDetail target;
                     try { target = clips == null ? detail : await clips.ResolveAsync(clips.Items[index], token); }
                     catch (OperationCanceledException) { return; }
@@ -1396,12 +1402,13 @@ internal static class MediaPlayerView
                     var chapter = clips == null ? episodes[index] : target.EffectiveChapters[0];
                     var route = new ShortVideoPreview();
                     upcoming[index] = route;
-                    await route.PrepareAsync(target.Item, chapter.Id, token);
+                    await route.PrepareAsync(target.Item, chapter.Id, mixed && delta == 1, token);
                 }
             }
         });
         // Claim a matching preview before navigation unloads the previous page.
         var prepared = preview?.Take(detail.Item, episodeId);
+        var preparedMedia = prepared == null ? null : preview!.TakeMedia();
         audio.Player.MediaOpened += Opened;
         var retryingOpen = false;
         void Failed(Windows.Media.Playback.MediaPlayer sender, Windows.Media.Playback.MediaPlayerFailedEventArgs args)
@@ -1608,7 +1615,7 @@ internal static class MediaPlayerView
                             {
                                 if (token.IsCancellationRequested || hostWindow.IsGated) return;
                                 SetPrompt(null);
-                                _ = StartPlayer();
+        _ = StartPlayer();
                             };
                             SetPrompt(retry);
                         })) web.Dispose();
@@ -1618,14 +1625,16 @@ internal static class MediaPlayerView
                 }
                 if (!rootGrid.DispatcherQueue.TryEnqueue(() =>
                 {
+                    var media = Interlocked.Exchange(ref preparedMedia, null);
                     if (token.IsCancellationRequested)
                     {
+                        media?.Dispose();
                         Park.Core.Lifecycle.PendingDisposals.Instance.Add(Task.Run(session.Dispose));
                         return;
                     }
                     playback = session;
                     BindLines(session);
-                    audio.Player.Source = MediaSource.CreateFromUri(session.Address);
+                    audio.Player.Source = media ?? MediaSource.CreateFromUri(session.Address);
                     if (hostWindow.OwnsActivePage(rootGrid)) rootGrid.Focus(FocusState.Programmatic);
                 })) session.Dispose();
             }
@@ -1657,7 +1666,7 @@ internal static class MediaPlayerView
             {
                 if (token.IsCancellationRequested || hostWindow.IsGated) return;
                 SetPrompt(null);
-                _ = StartPlayer();
+        _ = StartPlayer();
             });
             var failure = new StackPanel
             {

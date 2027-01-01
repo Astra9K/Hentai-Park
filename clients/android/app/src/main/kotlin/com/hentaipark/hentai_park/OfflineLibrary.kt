@@ -799,7 +799,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                         onOpenScope = { homeScopeSheet = true },
                         onSubscriptions = { subscriptions = true },
                         onAllSites = openAllSites.takeIf { homeDomain.isNotEmpty() },
-                        onSiteVideos = { siteVideos = true },
+                        onSiteVideos = { siteVideoSession.entering = true; siteVideos = true },
                         onHistory = { openHistory(global = true) },
                         onTranslate = { confirmHomeTranslation = true },
                         showBlocked = shelves.showBlocked,

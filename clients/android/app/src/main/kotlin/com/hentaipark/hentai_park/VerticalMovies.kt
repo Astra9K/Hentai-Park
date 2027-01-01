@@ -530,6 +530,8 @@ internal fun ShortVideoTopBar(
     autoplay: Boolean = false,
     toggleAutoplay: (() -> Unit)? = null,
     onSleepTimer: (() -> Unit)? = null,
+    muted: Boolean = false,
+    onMuted: ((Boolean) -> Unit)? = null,
     gestureMode: Boolean = false,
     onGestureMode: (() -> Unit)? = null,
     extraActions: (@Composable (() -> Unit) -> Unit)? = null,
@@ -584,10 +586,19 @@ internal fun ShortVideoTopBar(
                             Text(speedText(dramaSpeed), color = Color.White, style = MaterialTheme.typography.labelLarge)
                         }
                     }
+                    if (onMuted != null) {
+                        IconButton(onClick = { onMuted(!muted) }) {
+                            Icon(
+                                painterResource(if (muted) R.drawable.video_muted else R.drawable.video_volume),
+                                prefs.tr(if (muted) "取消静音" else "静音"),
+                                tint = Color.White,
+                            )
+                        }
+                    }
                     if (onGestureMode != null) {
                         IconButton(onClick = onGestureMode) {
                             Icon(
-                                painterResource(R.drawable.video_volume),
+                                painterResource(R.drawable.video_gestures),
                                 prefs.tr("手势操作模式"),
                                 tint = if (gestureMode) MaterialTheme.colorScheme.primary else Color.White,
                             )
@@ -930,13 +941,17 @@ internal fun VerticalMovies(
     moveWork: ((Int) -> Unit)? = null,
     siteOf: ((String) -> JSONObject?)? = null,
     imagesOf: ((String) -> SourceImages?)? = null,
+    muted: Boolean = false,
+    onMuted: ((Boolean) -> Unit)? = null,
 ) {
     if (clips.isEmpty()) return
-    if (prefs.verticalPlaybackMode == "ask") {
+    // 站点视频默认使用沉浸模式，不询问。用户明确选过标准模式时仍按其选择。
+    val verticalMode = if (siteOf != null && prefs.verticalPlaybackMode == "ask") "immersive" else prefs.verticalPlaybackMode
+    if (verticalMode == "ask") {
         VerticalModePrompt(prefs, back)
         return
     }
-    val immersive = prefs.verticalPlaybackMode == "immersive"
+    val immersive = verticalMode == "immersive"
     val context = LocalContext.current.applicationContext
     val activity = androidx.activity.compose.LocalActivity.current as? MainActivity
     val lifecycle = LocalLifecycleOwner.current.lifecycle
@@ -991,7 +1006,8 @@ internal fun VerticalMovies(
     val recent = remember { mutableStateListOf<Pair<String, String>>() }
     val active = current?.let { slots[it.identity] }
     val keep = if (drama) 2 else prefs.shortRetain
-    val ahead = if (drama) 1 else prefs.shortPreload
+    // 站点视频用自己的预加载数，省流量模式下不预加载。
+    val ahead = if (drama) 1 else if (mixed) (if (prefs.dataSaver) 0 else prefs.siteVideoPreload) else prefs.shortPreload
     val pool = if (drama) 3 else 1 + ahead + keep
     val permits = remember(ahead, keep) { Semaphore(pool) }
     val preparing = remember { Semaphore(2) }
@@ -1171,6 +1187,11 @@ internal fun VerticalMovies(
         LaunchedEffect(slot.player, autoplay, SleepTimer.afterCurrent) {
             slot.player?.repeatMode = if (autoplay || drama || SleepTimer.afterCurrent) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
         }
+        // 先定音量再开始播放，预加载的视频也一样，切过去不会漏出声音。
+        DisposableEffect(slot.player, muted) {
+            slot.player?.volume = if (muted) 0f else 1f
+            onDispose { }
+        }
         DisposableEffect(selected, slot.player, playbackVisible, playRequested) {
             val p = slot.player
             if (selected) {
@@ -1197,6 +1218,7 @@ internal fun VerticalMovies(
 
     // 硬件键盘导航：上下/翻页键切条，空格切换播放暂停
     val switchWork by rememberUpdatedState(moveWork)
+    val unmute by rememberUpdatedState { if (muted) onMuted?.invoke(false) }
     val step by rememberUpdatedState<(Int) -> Unit> { direction ->
         val change = switchWork
         if (change != null) change(direction)
@@ -1223,6 +1245,11 @@ internal fun VerticalMovies(
                     KeyEvent.KEYCODE_SPACE -> {
                         if (event.repeatCount == 0) togglePlayback()
                         true
+                    }
+                    // 按音量加键说明想听声音。音量本身仍由系统调整。
+                    KeyEvent.KEYCODE_VOLUME_UP -> {
+                        unmute()
+                        false
                     }
                     else -> false
                 }
@@ -1475,7 +1502,7 @@ internal fun VerticalMovies(
                                                 prefs = prefs,
                                                 overlayTouch = overlayTouch,
                                                 getVolume = if (gestureMode) ({ audio.mediaVolume() }) else null,
-                                                setVolume = if (gestureMode) ({ audio.setMediaVolume(it) }) else null,
+                                                setVolume = if (gestureMode) ({ unmute(); audio.setMediaVolume(it) }) else null,
                                                 volumeAnywhere = gestureMode,
                                                 onToggleControls = { togglePlayback() },
                                                 onTogglePlay = { togglePlayback() },
@@ -1571,6 +1598,8 @@ internal fun VerticalMovies(
                         toggleAutoplay = if (immersive || !drama) { { autoplay = !autoplay } } else null,
                         onSleepTimer = { showSleepTimer = true },
                         onDramaSpeedClick = if (adjustableSpeed) { { showDramaSpeed = true } } else null,
+                        muted = muted,
+                        onMuted = onMuted,
                         gestureMode = gestureMode,
                         onGestureMode = if (!mixed) null else { ->
                             gestureMode = !gestureMode
