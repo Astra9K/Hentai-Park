@@ -68,7 +68,7 @@ jobs:
         run: |
           case '${{ matrix.platform }}' in
             android)
-              fp=$(python3 tools/rust_ffi_fingerprint.py android --abis armeabi-v7a,arm64-v8a,x86_64 --ndk 28.2.13676358)
+              fp=$(python3 tools/rust_ffi_fingerprint.py android --abis arm64-v8a --ndk 28.2.13676358)
               echo "path=clients/android/app/build/generated/park" >> "$GITHUB_OUTPUT"
               ;;
             ios)
@@ -91,7 +91,7 @@ jobs:
         if: steps.ffi-cache.outputs.cache-hit != 'true'
         run: |
           case '${{ matrix.platform }}' in
-            android) rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android ;;
+            android) rustup target add aarch64-linux-android ;;
             ios) rustup target add aarch64-apple-ios ;;
             macos) rustup target add aarch64-apple-darwin x86_64-apple-darwin ;;
             *) echo "未知构建平台: ${{ matrix.platform }}" >&2; exit 1 ;;
@@ -112,7 +112,7 @@ jobs:
         run: |
           sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
           "$sdk" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;28.2.13676358'
-          gradle -p clients/android :app:assembleRelease --max-workers=4 --no-daemon
+          gradle -p clients/android :app:assembleRelease -PparkAbis=arm64-v8a --max-workers=4 --no-daemon
       - name: Build iOS application
         if: matrix.platform == 'ios'
         run: |

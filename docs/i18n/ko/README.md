@@ -18,11 +18,11 @@
 
 ## 포크 주요 기능 · Android / Windows
 
-[Astra9K · APK / Windows x64 ZIP](https://github.com/Astra9K/Hentai-Park/releases/latest) · [원본 프로젝트 · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+[Astra9K · v0.20.4 · Android arm64 APK / Windows x64 EXE](https://github.com/Astra9K/Hentai-Park/releases/latest) · [원본 프로젝트 · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
 
 처음에 사이트를 선택하면 여러 사이트의 동영상을 세로로 연속 재생합니다. 시작 시 음소거, 동영상 0~5개 미리 로드, 제스처, 취침 타이머를 설정할 수 있습니다.
 
-> Android 서명이 다릅니다. 기존 앱을 삭제하기 전에 기기 이전용 백업을 앱 외부에 저장하세요. Windows x64 휴대용 버전은 서명되지 않았습니다. fork.3 이하의 앱 내 업데이트는 원본을 가리키므로 포크 기능을 유지하려면 여기에서 다운로드하세요.
+> Android 서명이 다릅니다. 기존 앱을 삭제하기 전에 기기 이전용 백업을 앱 외부에 저장하세요. Windows x64 설치 프로그램은 서명되지 않았습니다. fork.3 이하의 앱 내 업데이트는 원본을 가리키므로 포크 기능을 유지하려면 여기에서 다운로드하세요.
 
 ## 플랫폼 안내 (원본 포함)
 

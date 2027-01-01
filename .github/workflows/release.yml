@@ -1,4 +1,4 @@
-name: 全平台发布
+name: Android arm64 和 Windows x64 发布
 on:
   push:
     branches: ['codex/release-*']
@@ -23,12 +23,6 @@ on:
       arm64:
         description: 仅 publish 填写 arm64-v8a 已验包 SHA-256
         type: string
-      armv7:
-        description: 仅 publish 填写 armeabi-v7a 已验包 SHA-256
-        type: string
-      x64:
-        description: 仅 publish 填写 x86_64 已验包 SHA-256
-        type: string
 permissions:
   contents: read
 # 串行发布，避免两个版本交错更新 latest。仅构建的运行彼此独立。
@@ -44,7 +38,7 @@ jobs:
         env:
           MODE: ${{ inputs.action || 'build' }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
-          MANUAL_INPUTS: ${{ inputs.release_tag || inputs.run || inputs.arm64 || inputs.armv7 || inputs.x64 }}
+          MANUAL_INPUTS: ${{ inputs.release_tag || inputs.run || inputs.arm64 }}
         run: |
           echo "构建模式 $MODE，提交 $GITHUB_SHA"
           if [[ "$MODE" == build ]]; then exit 0; fi
@@ -61,8 +55,8 @@ jobs:
       - name: 预检版本、标签和发布说明
         if: inputs.action == 'build-and-publish'
         run: |
-          version=$(node -p "require('./clients/web/package.json').version")
-          GITHUB_REF_TYPE=tag GITHUB_REF_NAME="v$version" node tools/platform_build.mjs metadata
+          version=$(node tools/platform_build.mjs metadata | sed -n 's/^version=//p')
+          test -n "$version"
           node tools/platform_build.mjs notes docs/RELEASE_NOTES.md
           if git show-ref --verify --quiet "refs/tags/v$version"; then
             echo "::error::v$version 已存在，自动发布不会覆盖标签"
@@ -75,38 +69,21 @@ jobs:
     needs: prepare
     uses: ./.github/workflows/build.yml
     with:
-      matrix: '{"include":[{"platform":"android","os":"ubuntu-24.04","arch":"arm64-armv7-x64"},{"platform":"ios","os":"xcode-27","arch":"arm64"},{"platform":"macos","os":"xcode-27","arch":"universal"}]}'
+      matrix: '{"include":[{"platform":"android","os":"ubuntu-24.04","arch":"arm64"}]}'
       release: true
     secrets: inherit
   windows:
     needs: prepare
     uses: ./.github/workflows/windows-release.yml
     secrets: inherit
-  linux:
-    needs: prepare
-    uses: ./.github/workflows/linux-release.yml
-  web-checks:
-    needs: prepare
-    uses: ./.github/workflows/web-ci.yml
-  web-build:
-    needs: prepare
-    permissions:
-      contents: read
-      packages: write
-      actions: read
-    uses: ./.github/workflows/web-docker.yml
-    with:
-      mode: candidate
-    secrets: inherit
   verify:
-    needs: [checks, native, windows, linux, web-checks, web-build]
+    needs: [checks, native, windows]
     # publish 复用历史候选，只有该模式允许跳过本次构建。
     if: >-
       !cancelled() && (
         (inputs.action == 'build-and-publish' &&
          needs.checks.result == 'success' && needs.native.result == 'success' &&
-         needs.windows.result == 'success' && needs.linux.result == 'success' &&
-         needs.web-checks.result == 'success' && needs.web-build.result == 'success') ||
+         needs.windows.result == 'success') ||
         (inputs.action == 'publish' && (github.ref_type == 'tag' ||
          (inputs.release_tag != '' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch))))
       )
@@ -125,8 +102,6 @@ jobs:
       DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
       RUN: ${{ inputs.action == 'build-and-publish' && github.run_id || inputs.run }}
       ARM64: ${{ inputs.arm64 }}
-      ARMV7: ${{ inputs.armv7 }}
-      X64: ${{ inputs.x64 }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -154,16 +129,8 @@ jobs:
           fi
           echo "run=$RUN" >> "$GITHUB_OUTPUT"
           gh run download "$RUN" --name distribution-android --dir test/release
-          gh run download "$RUN" --name distribution-ios --dir test/apple
-          gh run download "$RUN" --name distribution-macos --dir test/apple
           gh run download "$RUN" --name distribution-windows-x64 --dir test/windows
-          gh run download "$RUN" --name distribution-windows-arm64 --dir test/windows
-          gh run download "$RUN" --name distribution-linux-amd64 --dir test/linux
-      - name: 核对 Linux 包名、架构、版本和摘要
-        env:
-          VERSION: ${{ steps.meta.outputs.version }}
-        run: bash clients/linux/verify-package.sh test/linux "$VERSION"
-      - name: 核对三份已验 APK 和正式签名
+      - name: 核对 arm64 APK 和正式签名
         env:
           VERSION: ${{ steps.meta.outputs.version }}
           NUMBER: ${{ steps.meta.outputs.build_number }}
@@ -171,66 +138,40 @@ jobs:
           cd test/release
           shopt -s nullglob
           files=(*)
-          test "${#files[@]}" -eq 6
+          test "${#files[@]}" -eq 2
           tools="$ANDROID_HOME/build-tools/36.0.0"
           if [[ ! -x "$tools/apksigner" || ! -x "$tools/aapt" ]]; then
             sdk="$(find "$ANDROID_HOME/cmdline-tools" -type f -name sdkmanager | sort -V | tail -1)"
             "$sdk" 'build-tools;36.0.0'
           fi
-          for abi in arm64-v8a armeabi-v7a x86_64; do
-            case "$abi" in
-              arm64-v8a) label=arm64; hash="$ARM64"; code=$((2000 + NUMBER));;
-              armeabi-v7a) label=armv7; hash="$ARMV7"; code=$((1000 + NUMBER));;
-              x86_64) label=x86_64; hash="$X64"; code=$((4000 + NUMBER));;
-            esac
-            file="HentaiPark-$VERSION-$label.apk"
-            if [[ "$AUTO_PUBLISH" == true ]]; then
-              hash=$(cut -d' ' -f1 "$file.sha256")
-            fi
-            [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
-            printf '%s  %s\n' "$hash" "$file" | sha256sum --check -
-            test "$(cat "$file.sha256")" = "$hash  $file"
-            "$tools/apksigner" verify --verbose --print-certs "$file" > "$RUNNER_TEMP/apk-signature"
-            grep -E '^Verified using v[23] scheme .*: true[[:space:]]*$' "$RUNNER_TEMP/apk-signature"
-            grep -E '^Signer #1 certificate SHA-256 digest:[[:space:]]*50cb276689ab9beea432a734383d5fa8a7441404b2e40186fc38f42396e8dd56[[:space:]]*$' "$RUNNER_TEMP/apk-signature"
-            "$tools/aapt" dump badging "$file" > "$RUNNER_TEMP/badging"
-            grep -F "name='com.hentaipark.hentai_park' versionCode='$code' versionName='$VERSION'" "$RUNNER_TEMP/badging"
-            grep -E "^native-code:[[:space:]]+'${abi}'[[:space:]]*$" "$RUNNER_TEMP/badging"
-            echo "$hash  $file" >> "$GITHUB_STEP_SUMMARY"
-          done
-      - name: 核对 Apple 和 Windows 分发文件及发布说明
+          abi=arm64-v8a
+          hash="$ARM64"
+          code=$((2000 + NUMBER))
+          file="HentaiPark-$VERSION-arm64.apk"
+          if [[ "$AUTO_PUBLISH" == true ]]; then
+            hash=$(cut -d' ' -f1 "$file.sha256")
+          fi
+          [[ "$hash" =~ ^[0-9a-f]{64}$ ]]
+          printf '%s  %s\n' "$hash" "$file" | sha256sum --check -
+          test "$(cat "$file.sha256")" = "$hash  $file"
+          "$tools/apksigner" verify --verbose --print-certs "$file" > "$RUNNER_TEMP/apk-signature"
+          grep -E '^Verified using v[23] scheme .*: true[[:space:]]*$' "$RUNNER_TEMP/apk-signature"
+          grep -E '^Signer #1 certificate SHA-256 digest:[[:space:]]*50cb276689ab9beea432a734383d5fa8a7441404b2e40186fc38f42396e8dd56[[:space:]]*$' "$RUNNER_TEMP/apk-signature"
+          "$tools/aapt" dump badging "$file" > "$RUNNER_TEMP/badging"
+          grep -F "name='com.hentaipark.hentai_park' versionCode='$code' versionName='$VERSION'" "$RUNNER_TEMP/badging"
+          grep -E "^native-code:[[:space:]]+'${abi}'[[:space:]]*$" "$RUNNER_TEMP/badging"
+          echo "$hash  $file" >> "$GITHUB_STEP_SUMMARY"
+      - name: 核对 Windows x64 安装程序和发布说明
         env:
           VERSION: ${{ steps.meta.outputs.version }}
-          NUMBER: ${{ steps.meta.outputs.build_number }}
         run: |
           node tools/platform_build.mjs notes docs/RELEASE_NOTES.md
-          prefix="HentaiPark-$VERSION-$NUMBER"
-          shopt -s nullglob dotglob
-          check_pair() {
-            local file=$1
-            test -s "$file"
-            test -s "$file.sha256"
-            (cd "${file%/*}" && sha256sum "${file##*/}" | cmp - "${file##*/}.sha256")
-          }
-          apple=(test/apple/*)
-          windows=(test/windows/*)
-          test "${#apple[@]}" -eq 6
-          test "${#windows[@]}" -eq 8
-          check_pair "test/apple/$prefix-ios-arm64-unsigned.ipa"
-          check_pair "test/apple/$prefix-macos-universal-adhoc.zip"
-          check_pair "test/apple/$prefix-macos-universal-unsigned.pkg"
-          for arch in x64 arm64; do
-            base="test/windows/$prefix-windows-$arch"
-            suffix=''
-            if [[ -f "$base-setup-unsigned.exe" ]]; then suffix=-unsigned; fi
-            check_pair "$base-setup$suffix.exe"
-            if [[ -n "$suffix" ]]; then
-              check_pair "test/windows/HentaiPark-$VERSION-$arch.zip"
-            else
-              check_pair "$base-portable.zip"
-            fi
-          done
-          mv test/apple/* test/windows/* test/linux/* test/release/
+          cd test/windows
+          file="HentaiPark-$VERSION-x64.exe"
+          test -s "$file"
+          test "$(head -c 2 "$file")" = MZ
+          sha256sum "$file" | cmp - "$file.sha256"
+          mv "$file" "$file.sha256" ../release/
       - uses: actions/upload-artifact@v4
         with:
           name: verified-distribution
@@ -255,26 +196,12 @@ jobs:
         run: |
           [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
           gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA"
-  web-publish:
+  publish:
     needs: [verify, tag]
     if: >-
       !cancelled() && needs.verify.result == 'success' &&
       ((inputs.action == 'publish' && needs.tag.result == 'skipped') ||
        (inputs.action == 'build-and-publish' && needs.tag.result == 'success'))
-    permissions:
-      actions: read
-      contents: read
-      packages: write
-    uses: ./.github/workflows/web-docker.yml
-    with:
-      mode: promote
-      build_run: ${{ needs.verify.outputs.run }}
-      prerelease: ${{ inputs.prerelease }}
-      source_tag: ${{ needs.verify.outputs.tag }}
-    secrets: inherit
-  publish:
-    needs: [verify, web-publish]
-    if: ${{ !cancelled() && needs.verify.result == 'success' && needs.web-publish.result == 'success' }}
     runs-on: ubuntu-24.04
     environment: release
     permissions:
@@ -285,18 +212,14 @@ jobs:
       PRERELEASE: ${{ inputs.prerelease }}
       AUTO_PUBLISH: ${{ inputs.action == 'build-and-publish' }}
     steps:
-      - name: 确认两个镜像仓库均已发布
-        env:
-          PUBLISHED: ${{ needs.web-publish.outputs.published }}
-        run: test "$PUBLISHED" = true
       - uses: actions/download-artifact@v4
         with: {name: verified-distribution, path: test}
       - name: 发布已签收的原文件
         run: |
           if [[ "$AUTO_PUBLISH" != true ]] && gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$RELEASE_TAG" test/release/* --repo "$GITHUB_REPOSITORY" --clobber
+            gh release upload "$RELEASE_TAG" test/release/*.apk test/release/*.exe --repo "$GITHUB_REPOSITORY" --clobber
           else
             flags=()
             if [[ "$PRERELEASE" == true ]]; then flags+=(--prerelease --latest=false); fi
-            gh release create "$RELEASE_TAG" test/release/* --repo "$GITHUB_REPOSITORY" --verify-tag --title "HentaiPark $RELEASE_TAG" --notes-file test/release-notes.md "${flags[@]}"
+            gh release create "$RELEASE_TAG" test/release/*.apk test/release/*.exe --repo "$GITHUB_REPOSITORY" --verify-tag --title "HentaiPark $RELEASE_TAG" --notes-file test/release-notes.md "${flags[@]}"
           fi

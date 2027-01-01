@@ -124,7 +124,7 @@ if (command === 'metadata') {
   if (refTag && refTag !== `v${appVersion}`) {
     throw new Error(`标签 (${refTag}) 必须与 pubspec.yaml 版本 (v${appVersion}) 一致`);
   }
-  const archChoice = (process.env.WINDOWS_ARCH ?? 'all').trim();
+  const archChoice = (process.env.WINDOWS_ARCH ?? 'x64').trim();
   const archList = archChoice === 'x64' ? ['x64'] : archChoice === 'arm64' ? ['arm64'] : ['x64', 'arm64'];
   output('version', appVersion);
   output('build_number', buildNumber);
@@ -198,20 +198,21 @@ if (command === 'metadata') {
     const basePrefix = `HentaiPark-${appVersion}-${buildNumber}-windows-${arch}`;
     const generatedFiles = [];
 
-    // 1. Portable ZIP (includes portable.flag so data stays self-contained in ./data)
-    cpSync(publishDir, portableDir, { recursive: true });
-    writeFileSync(join(portableDir, 'portable.flag'), '', 'utf8');
-    const portableZipName = signing ? `${basePrefix}-portable.zip` : `HentaiPark-${appVersion}-${arch}.zip`;
-    createZipFromDirectory(portableDir, join(distDir, portableZipName));
-    generatedFiles.push(portableZipName);
+    if (flags.has('--skip-installer')) {
+      cpSync(publishDir, portableDir, { recursive: true });
+      writeFileSync(join(portableDir, 'portable.flag'), '', 'utf8');
+      const portableZipName = `${basePrefix}-portable${suffix}.zip`;
+      createZipFromDirectory(portableDir, join(distDir, portableZipName));
+      generatedFiles.push(portableZipName);
+    }
 
-    // 2. Standard User-Mode Installer EXE (Inno Setup 6)
+    // Standard User-Mode Installer EXE (Inno Setup 6)
     if (!flags.has('--skip-installer')) {
       const iscc = findIscc();
       if (!iscc) {
         throw new Error('未找到 Inno Setup 6 (ISCC.exe)；本地仅验证便携包时可传入 --skip-installer');
       }
-      const setupBaseName = `${basePrefix}-setup${suffix}`;
+      const setupBaseName = arch === "x64" && !signing ? `HentaiPark-${appVersion}-x64` : `${basePrefix}-setup${suffix}`;
       const issPath = join(windowsRoot, 'installer/HentaiPark.iss');
       run(iscc, [
         `/DAppVersion=${appVersion}`,

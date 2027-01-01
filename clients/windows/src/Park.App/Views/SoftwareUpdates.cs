@@ -149,7 +149,7 @@ public static partial class LibraryAndSettingsViews
                     Text(L.Tr("官方最新版本的版本号低于当前已安装版本。继续将回退版本号，请确认后再安装。"));
                 Text(name ?? L.Tr("没有适合此设备的安装包，请前往官方发布页下载"));
                 if (name?.EndsWith("-unsigned.exe") == true || name?.EndsWith("-unsigned.zip") == true ||
-                    name == $"HentaiPark-{version}-x64.zip" || name == $"HentaiPark-{version}-arm64.zip")
+                    name == $"HentaiPark-{version}-x64.exe" || name == $"HentaiPark-{version}-x64.zip" || name == $"HentaiPark-{version}-arm64.zip")
                     Text(L.Tr("此安装包未签名，请确认信任发布来源后继续。"));
                 if (name != null && !AppPaths.IsPortable) Text(L.Tr("确认后下载并校验安装包，打开系统安装程序并退出应用；请按安装程序提示完成升级。"));
                 if (AppPaths.IsPortable && name != null) Text(L.Tr("退出后更新便携版并重新启动，保留数据目录。"));
