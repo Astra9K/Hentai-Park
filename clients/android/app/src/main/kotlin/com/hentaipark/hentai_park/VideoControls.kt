@@ -106,6 +106,8 @@ internal class VideoControls(
     var onQuality: ((Int) -> Unit)? = null
     var onSpeed: ((Float) -> Unit)? = null
     var onScrub: ((Boolean) -> Unit)? = null
+    var onSleepTimer: (() -> Unit)? = null
+    var sleepStatus: (() -> String?)? = null
     var volume: (() -> Float)? = null
     var changeVolume: ((Float) -> Unit)? = null
     var mute: (() -> Unit)? = null
@@ -699,6 +701,8 @@ internal class VideoControls(
             recordLabel = if (live) recordLabel else null,
             recordEnabled = recordEnabled,
             onRecord = if (live) recordClick else null,
+            sleepStatus = sleepStatus?.invoke(),
+            onSleepTimer = onSleepTimer,
             infoRows = videoInfoRows(),
             onDismiss = { gestures.holdControls(false) },
         ))

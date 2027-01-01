@@ -63,7 +63,7 @@ public sealed class AppSettings
                 "novelMode", "novelTwoColumn", "novelOrientation", "novelParagraphGap",
                 "novelShowStatus", "novelSpeechRate", "novelTapToPage", "novelTheme", "novelVolumeKeys",
             ],
-            [SettingsDomain.ShortVideo] = ["verticalPlaybackMode", "shortVideoPreloadCount", "shortVideoRetainedCount"],
+            [SettingsDomain.ShortVideo] = ["verticalPlaybackMode", "shortVideoPreloadCount", "shortVideoRetainedCount", "siteVideoExcluded"],
             [SettingsDomain.Video] = ["danmakuArea", "voiceBackgroundPlayback"],
             [SettingsDomain.Network] =
             [
@@ -529,6 +529,13 @@ public sealed class AppSettings
             "standard" => "standard", "immersive" => "immersive", _ => "ask"
         };
         set => Set("verticalPlaybackMode", value);
+    }
+    /// <summary>Sites left out of the mixed video stream. Newly installed sites join by default.</summary>
+    public IReadOnlyList<string> SiteVideoExcluded
+    {
+        get => GetStringList("siteVideoExcluded");
+        set => SetNode("siteVideoExcluded", new JsonArray(value.Distinct(StringComparer.Ordinal)
+            .Select(key => JsonValue.Create(key)).ToArray()));
     }
     public int ShortVideoAhead => DataSavingMode ? 0 : Math.Clamp(GetInt32("shortVideoPreloadCount", 2), 0, 2);
     public int ShortVideoBehind => ShortVideoAhead == 0 ? 0 : Math.Clamp(GetInt32("shortVideoRetainedCount", 2), 0, 1);

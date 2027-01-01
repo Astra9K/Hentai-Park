@@ -1575,6 +1575,7 @@ public sealed class MainWindow : Window
         foreach (var key in AppSettings.Instance.DomainOrder)
             _domainsItem.MenuItems.Add(Item($"domain:{key}", "\uE8B7", () => L.DomainDisplayName(key), 13));
         nav.MenuItems.Add(_domainsItem);
+        nav.MenuItems.Add(Item("sitevideos", "\uE714", () => L.Tr("站点视频")));
         nav.MenuItems.Add(Item("rankings", "\uE9D2", () => L.Tr("排行榜")));
 
         nav.MenuItems.Add(new NavigationViewItemSeparator());
@@ -2044,6 +2045,7 @@ public sealed class MainWindow : Window
         Func<FrameworkElement> factory = section switch
         {
             "rankings" => () => DiscoverAndSearchViews.CreateRankingsView(CreateCallbacks(), this, null),
+            "sitevideos" => () => SiteVideosView.Create(this, CreateCallbacks()),
             "reverse" => () => DiscoverAndSearchViews.CreateReverseSearchView(this),
             "library" => () => _shelf.Create(CreateCallbacks(), this),
             "history" => () => new FavoriteShelfView(showHistory: true).Create(CreateCallbacks(), this),
@@ -2056,7 +2058,7 @@ public sealed class MainWindow : Window
             _ => BuildDiscoverBuilder(domainFilter),
         };
 
-        var cacheable = section is not ("history" or "tavern");
+        var cacheable = section is not ("history" or "tavern" or "sitevideos");
         Func<FrameworkElement> cachedBuilder = () =>
         {
             if (cacheable && _sectionCache.TryGetValue(sectionKey, out var cached))

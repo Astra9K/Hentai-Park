@@ -230,6 +230,7 @@ internal fun VoicePlayer(
     var showEpisodes by rememberSaveable { mutableStateOf(false) }
     var showDetails by rememberSaveable(source, work) { mutableStateOf(false) }
     var showSpeedSheet by remember { mutableStateOf(false) }
+    var showSleepSheet by remember { mutableStateOf(false) }
     var backgroundReady by remember { mutableStateOf(false) }
     var backgroundLocked by remember { mutableStateOf(false) }
     val lease = remember { UUID.randomUUID().toString() }
@@ -356,6 +357,10 @@ internal fun VoicePlayer(
     LaunchedEffect(player, wanted, ready, appLocked) {
         if (ready) player?.playWhenReady = wanted && !appLocked
     }
+    SleepTimerEffect(prefs) {
+        wanted = false
+        player?.pause()
+    }
     LaunchedEffect(player, speed) {
         player?.setPlaybackSpeed(speed)
     }
@@ -462,7 +467,8 @@ internal fun VoicePlayer(
                         ready = true
                     }
                     if (state == Player.STATE_ENDED && currentWanted && !currentAppLocked) {
-                        if (autoplay && index + 1 < tracks.size) currentSelect(index + 1, 0L)
+                        if (SleepTimer.finishCurrent()) wanted = false
+                        else if (autoplay && index + 1 < tracks.size) currentSelect(index + 1, 0L)
                         else wanted = false
                     }
                 }
@@ -679,6 +685,7 @@ internal fun VoicePlayer(
         when {
             showEpisodes -> showEpisodes = false
             showSpeedSheet -> showSpeedSheet = false
+            showSleepSheet -> showSleepSheet = false
             showDetails -> showDetails = false
             fullscreen -> displayMode = VideoDisplay.Inline
             else -> back()
@@ -803,6 +810,8 @@ internal fun VoicePlayer(
         }
     }
 
+    if (showSleepSheet) SleepTimerSheet(prefs, { showSleepSheet = false })
+
     // Work details AdaptiveSheet
     if (showDetails) {
         val stored by produceState<JSONObject?>(detail, source, work, detail) {
@@ -891,6 +900,7 @@ internal fun VoicePlayer(
                     },
                     onSpeed = { speed = it },
                     onEpisodes = { showEpisodes = true },
+                    onSleepTimer = { showSleepSheet = true },
                     modifier = Modifier.fillMaxSize(),
                 )
                 val overlayLines = remember(cues, activeCues) {
@@ -963,6 +973,7 @@ internal fun VoicePlayer(
                         onRotate = { displayMode = VideoDisplay.Landscape },
                         onSpeed = { speed = it },
                         onEpisodes = { showEpisodes = true },
+                        onSleepTimer = { showSleepSheet = true },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1005,6 +1016,10 @@ internal fun VoicePlayer(
                                 ) { joined = true; videoMore = false }
                                 ParkMenuSection(showDivider = true)
                             }
+                            ParkMenuItem(
+                                label = listOfNotNull(prefs.tr("睡眠定时"), SleepTimer.label(prefs)).joinToString(" · "),
+                                icon = R.drawable.sleep_timer,
+                            ) { videoMore = false; showSleepSheet = true }
                             ParkMenuItem(
                                 label = prefs.tr("后台播放"),
                                 icon = R.drawable.headphones_action,
@@ -1124,6 +1139,10 @@ internal fun VoicePlayer(
                                         ) { audioMenu = false; joined = !joined }
                                     }
                                     ParkMenuItem(
+                                        label = listOfNotNull(prefs.tr("睡眠定时"), SleepTimer.label(prefs)).joinToString(" · "),
+                                        icon = R.drawable.sleep_timer,
+                                    ) { audioMenu = false; showSleepSheet = true }
+                                    ParkMenuItem(
                                         label = prefs.tr("后台播放"),
                                         icon = R.drawable.headphones_action,
                                         trailing = { Switch(checked = prefs.voiceBackground, onCheckedChange = null) },
@@ -1224,6 +1243,7 @@ private fun VoiceVideoStage(
     onRotate: () -> Unit,
     onSpeed: (Float) -> Unit,
     onEpisodes: () -> Unit,
+    onSleepTimer: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -1251,6 +1271,7 @@ private fun VoiceVideoStage(
     val rotCb by rememberUpdatedState(onRotate)
     val spdCb by rememberUpdatedState(onSpeed)
     val epCb by rememberUpdatedState(onEpisodes)
+    val sleepCb by rememberUpdatedState(onSleepTimer)
 
     key(player) {
         AndroidView(
@@ -1267,6 +1288,8 @@ private fun VoiceVideoStage(
                     this.onRotate = { rotCb() }
                     this.onSpeed = { spdCb(it) }
                     this.onOpenEpisodesSheet = { epCb() }
+                    this.onSleepTimer = { sleepCb() }
+                    sleepStatus = { SleepTimer.label(prefs) }
                     volume = ::streamVolume
                     this.changeVolume = ::changeVolume
                     this.mute = ::mute

@@ -35,7 +35,7 @@ internal static class VerticalPlayback
 
     internal static Grid Layer(MainWindow window, WorkDetail detail, string episodeTitle, bool offline,
         SourceManifest? source, bool drama, IReadOnlyList<ChapterInfo> episodes, int selected,
-        Func<int, Task> play, bool auto, Action<bool> setAuto)
+        Func<int, Task> play, bool auto, Action<bool> setAuto, bool showSite = false)
     {
         var item = detail.Item;
         var layer = new Grid { Padding = new Thickness(14) };
@@ -52,7 +52,7 @@ internal static class VerticalPlayback
         }
         if (!offline && source?.Capabilities.Videos == true && detail.EffectiveChapters.Count > 0)
             Entry("下载", async () => await ChapterDirectory.ChooseAsync(window, detail, true, false, () => Task.CompletedTask));
-        if (drama && !offline) Entry("作品详情", () => window.OpenWork(item));
+        if ((drama || showSite) && !offline) Entry("作品详情", () => window.OpenWork(item));
         var advance = new ToggleMenuFlyoutItem { Text = L.Tr("自动连播"), IsChecked = auto };
         advance.Click += (_, _) => setAuto(advance.IsChecked);
         menu.Items.Add(advance);
@@ -69,7 +69,13 @@ internal static class VerticalPlayback
             ParkKit.SetTonalButtonLabel(favorite, L.Tr(saved ? "已收藏" : "收藏"));
         }
         void Error() => window.ShowToast(L.Tr("操作失败，请重试"), severity: InfoBarSeverity.Error);
-        favorite.Loaded += async (_, _) => { try { await Refresh(); } catch { if (favorite.IsLoaded) Error(); } };
+        async void Update() { try { await Refresh(); } catch { if (favorite.IsLoaded) Error(); } }
+        void Changed(Park.Library.LibraryCollection collection)
+        {
+            if (collection == Park.Library.LibraryCollection.Favorites) favorite.DispatcherQueue.TryEnqueue(Update);
+        }
+        favorite.Loaded += (_, _) => { AppHost.Instance.Library.CollectionChanged += Changed; Update(); };
+        favorite.Unloaded += (_, _) => AppHost.Instance.Library.CollectionChanged -= Changed;
         favorite.Click += async (_, _) =>
         {
             favorite.IsEnabled = false;
@@ -92,6 +98,7 @@ internal static class VerticalPlayback
         var info = new StackPanel { Spacing = 6, Padding = new Thickness(10),
             Background = new SolidColorBrush(Windows.UI.Color.FromArgb(144, 0, 0, 0)) };
         var white = new SolidColorBrush(Microsoft.UI.Colors.White);
+        if (showSite && source != null) info.Children.Add(new TextBlock { Text = source.Name, FontSize = 12, Opacity = .8, Foreground = white });
         info.Children.Add(new TextBlock { Text = drama ? $"{item.Title} · {episodeTitle}" : item.Title,
             FontSize = 17, TextWrapping = TextWrapping.Wrap, Foreground = white });
         var text = string.IsNullOrWhiteSpace(detail.Description) ? item.Subtitle : detail.Description;

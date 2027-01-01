@@ -45,6 +45,7 @@ internal fun HomeBar(
     onOpenScope: () -> Unit,
     onSubscriptions: () -> Unit,
     onAllSites: (() -> Unit)?,
+    onSiteVideos: () -> Unit,
     onHistory: () -> Unit,
     onTranslate: () -> Unit,
     showBlocked: Boolean,
@@ -69,9 +70,9 @@ internal fun HomeBar(
             .padding(start = ParkGap.page, end = ParkGap.iconEdge),
     ) {
         val toolbarWidth = if (tabs == null) maxWidth else maxWidth - 320.dp
-        val showShortcuts = toolbarWidth >= maxOf(460.dp, brandWidth + 288.dp)
-        val showFilterAction = toolbarWidth >= shortBrandWidth + 192.dp
-        val actionCount = 3 + (if (showFilterAction) 1 else 0) + (if (showShortcuts) 2 else 0)
+        val showShortcuts = toolbarWidth >= maxOf(508.dp, brandWidth + 336.dp)
+        val showFilterAction = toolbarWidth >= shortBrandWidth + 240.dp
+        val actionCount = 4 + (if (showFilterAction) 1 else 0) + (if (showShortcuts) 2 else 0)
         val compactTitle = tabs == null && toolbarWidth < brandWidth + (48.dp * actionCount)
         val filterLabel = if (activeScope.isEmpty()) prefs.tr("筛选") else "${prefs.tr("筛选")} · $activeScope"
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -97,6 +98,14 @@ internal fun HomeBar(
                 )
             }
             if (tabs != null) Box(Modifier.weight(1f)) { tabs() }
+            IconButton(onClick = onSiteVideos) {
+                Icon(
+                    painterResource(R.drawable.settings_video),
+                    contentDescription = prefs.tr("站点视频"),
+                    modifier = Modifier.size(22.dp),
+                    tint = colors.onSurfaceVariant,
+                )
+            }
             IconButton(onClick = onSubscriptions) {
                 Icon(
                     painterResource(R.drawable.subscription_alert),

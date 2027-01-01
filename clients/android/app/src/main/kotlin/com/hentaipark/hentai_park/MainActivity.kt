@@ -219,6 +219,18 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
         save("verticalPlaybackMode", JSONObject.quote(mode))
         verticalPlaybackMode = mode
     }
+    /** Sites left out of the mixed video stream. Newly installed sites join by default. */
+    var siteVideoExcluded by mutableStateOf(data.optJSONArray("siteVideoExcluded").strings().toSet())
+        private set
+    suspend fun saveSiteVideoExcluded(sources: Set<String>) {
+        val before = siteVideoExcluded
+        siteVideoExcluded = sources
+        try {
+            save("siteVideoExcluded", org.json.JSONArray(sources))
+        } catch (e: StorageException) {
+            siteVideoExcluded = before
+        }
+    }
     var shortPreload by mutableIntStateOf(data.optInt("shortVideoPreloadCount",2).coerceIn(0,20))
         private set
     var albumColumns by mutableIntStateOf(data.optInt("albumColumns",3).coerceIn(1,6))
