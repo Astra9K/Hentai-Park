@@ -12,11 +12,19 @@
   <img src="https://img.shields.io/badge/Android_7.0%2B-333333" alt="Android 7.0+">
 </p>
 
-<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">下載</a> · <a href="#screenshots">產品展示</a> · <a href="#features">功能</a> · <a href="#faq">常見問題</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">回報</a></p>
+<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">下載</a> · <a href="#screenshots">產品展示</a> · <a href="#features">功能</a> · <a href="#faq">常見問題</a> · <a href="https://github.com/Astra9K/Hentai-Park/issues">回報</a></p>
 
 > **18+** 僅限成年人在當地法律允許的範圍內使用。內容來自第三方網站；HentaiPark 不託管原站內容。
 
-## 下載與平台
+## 本分支特色 · Android / Windows
+
+[Astra9K · v0.20.0-fork.2](https://github.com/Astra9K/Hentai-Park/releases/tag/v0.20.0-fork.2) · [上游專案 · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+
+自選站點混合播放，首次選擇後直接直向播放。可設定進入時靜音、預載 0–5 部影片、手勢操作與睡眠定時。
+
+> Android 簽章不同，移除原版前請將可跨裝置還原的備份存至應用程式目錄外。Windows x64 可攜版未簽章。內建更新指向上游，請從這裡下載以保留分支功能。
+
+## 各平台概覽（含上游版本）
 
 **日常使用推薦 Android 版和 Windows 版。** 這兩個版本的介面配置和操作體驗都經過反覆調整，其他平台仍在測試與改進中。
 
@@ -110,11 +118,11 @@ Web 備份預設包含模型連線設定和參數。匯出模型 API 金鑰須�
 
 ## Star History
 
-<a href="https://www.star-history.com/#twobirdsfly/Hentai-Park&amp;Date">
+<a href="https://www.star-history.com/#Astra9K/Hentai-Park&amp;Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date&amp;theme=dark">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
-    <img alt="Star 數量隨日期變化" src="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date&amp;theme=dark">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date">
+    <img alt="Star 數量隨日期變化" src="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date">
   </picture>
 </a>
 
@@ -124,7 +132,7 @@ Web 備份預設包含模型連線設定和參數。匯出模型 API 金鑰須�
 
 Android 版其實兩週左右就寫得差不多了，原本打算接著適配其他平台，結果 Claude 封了我的帳號、Gemini 三不五時就跳出驗證、GPT 說變笨就變笨，更新節奏拖慢了不少。
 
-大家遇到問題歡迎開 [issue](https://github.com/twobirdsfly/Hentai-Park/issues)，也歡迎提 [PR](https://github.com/twobirdsfly/Hentai-Park/pulls) 幫助改善專案。
+大家遇到問題歡迎開 [issue](https://github.com/Astra9K/Hentai-Park/issues)，也歡迎提 [PR](https://github.com/Astra9K/Hentai-Park/pulls) 幫助改善專案。
 
 ---
 
