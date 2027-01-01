@@ -179,11 +179,11 @@ jobs:
           fi
           for abi in arm64-v8a armeabi-v7a x86_64; do
             case "$abi" in
-              arm64-v8a) hash="$ARM64"; code=$((2000 + NUMBER));;
-              armeabi-v7a) hash="$ARMV7"; code=$((1000 + NUMBER));;
-              x86_64) hash="$X64"; code=$((4000 + NUMBER));;
+              arm64-v8a) label=arm64; hash="$ARM64"; code=$((2000 + NUMBER));;
+              armeabi-v7a) label=armv7; hash="$ARMV7"; code=$((1000 + NUMBER));;
+              x86_64) label=x86_64; hash="$X64"; code=$((4000 + NUMBER));;
             esac
-            file="HentaiPark-$VERSION-$NUMBER-android-$abi.apk"
+            file="HentaiPark-$VERSION-$label.apk"
             if [[ "$AUTO_PUBLISH" == true ]]; then
               hash=$(cut -d' ' -f1 "$file.sha256")
             fi
@@ -192,7 +192,7 @@ jobs:
             test "$(cat "$file.sha256")" = "$hash  $file"
             "$tools/apksigner" verify --verbose --print-certs "$file" > "$RUNNER_TEMP/apk-signature"
             grep -E '^Verified using v[23] scheme .*: true[[:space:]]*$' "$RUNNER_TEMP/apk-signature"
-            grep -E '^Signer #1 certificate SHA-256 digest:[[:space:]]*013a0a7ad720b9f5e7da317017bec56f170ad97c347859defcbed1c083ddf817[[:space:]]*$' "$RUNNER_TEMP/apk-signature"
+            grep -E '^Signer #1 certificate SHA-256 digest:[[:space:]]*50cb276689ab9beea432a734383d5fa8a7441404b2e40186fc38f42396e8dd56[[:space:]]*$' "$RUNNER_TEMP/apk-signature"
             "$tools/aapt" dump badging "$file" > "$RUNNER_TEMP/badging"
             grep -F "name='com.hentaipark.hentai_park' versionCode='$code' versionName='$VERSION'" "$RUNNER_TEMP/badging"
             grep -E "^native-code:[[:space:]]+'${abi}'[[:space:]]*$" "$RUNNER_TEMP/badging"
@@ -224,7 +224,11 @@ jobs:
             suffix=''
             if [[ -f "$base-setup-unsigned.exe" ]]; then suffix=-unsigned; fi
             check_pair "$base-setup$suffix.exe"
-            check_pair "$base-portable$suffix.zip"
+            if [[ -n "$suffix" ]]; then
+              check_pair "test/windows/HentaiPark-$VERSION-$arch.zip"
+            else
+              check_pair "$base-portable.zip"
+            fi
           done
           mv test/apple/* test/windows/* test/linux/* test/release/
       - uses: actions/upload-artifact@v4
