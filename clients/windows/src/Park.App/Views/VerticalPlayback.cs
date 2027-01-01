@@ -35,7 +35,7 @@ internal static class VerticalPlayback
 
     internal static Grid Layer(MainWindow window, WorkDetail detail, string episodeTitle, bool offline,
         SourceManifest? source, bool drama, IReadOnlyList<ChapterInfo> episodes, int selected,
-        Func<int, Task> play, bool auto, Action<bool> setAuto, bool showSite = false)
+        Func<int, Task> play, bool auto, Action<bool> setAuto, bool showSite = false, Action<bool>? browseSaved = null)
     {
         var item = detail.Item;
         var layer = new Grid { Padding = new Thickness(14) };
@@ -53,6 +53,11 @@ internal static class VerticalPlayback
         if (!offline && source?.Capabilities.Videos == true && detail.EffectiveChapters.Count > 0)
             Entry("下载", async () => await ChapterDirectory.ChooseAsync(window, detail, true, false, () => Task.CompletedTask));
         if ((drama || showSite) && !offline) Entry("作品详情", () => window.OpenWork(item));
+        if (browseSaved != null)
+        {
+            Entry("收藏", () => browseSaved(false));
+            Entry("历史", () => browseSaved(true));
+        }
         var advance = new ToggleMenuFlyoutItem { Text = L.Tr("自动连播"), IsChecked = auto };
         advance.Click += (_, _) => setAuto(advance.IsChecked);
         menu.Items.Add(advance);
@@ -84,6 +89,10 @@ internal static class VerticalPlayback
             finally { favorite.IsEnabled = true; }
         };
         rail.Children.Add(favorite);
+        // 站点视频默认沉浸播放，下载放在收藏旁边，不必先打开更多菜单。
+        if (showSite && !offline && source?.Capabilities.Videos == true && detail.EffectiveChapters.Count > 0)
+            rail.Children.Add(ParkKit.TonalButton(L.Tr("下载"), "\uE896", onClick: async () =>
+                await ChapterDirectory.ChooseAsync(window, detail, true, false, () => Task.CompletedTask)));
         if (!offline && source?.Capabilities.Comments == true && item.RawJson["commentsAvailable"]?.ToString() != "false")
             rail.Children.Add(ParkKit.TonalButton(L.Tr("评论"), "\uE90A", onClick: async () =>
             {

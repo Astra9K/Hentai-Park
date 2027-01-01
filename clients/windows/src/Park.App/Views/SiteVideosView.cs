@@ -16,6 +16,8 @@ namespace Park.App.Views;
 internal static class SiteVideosView
 {
     private const int PageSize = 60;
+    /// <summary>Set by the player menu so returning lands on favorites or history.</summary>
+    internal static int PendingTab = -1;
 
     internal static FrameworkElement Create(MainWindow window, WorkNavigationCallbacks navigation, bool play)
     {
@@ -45,6 +47,7 @@ internal static class SiteVideosView
 
         void Show()
         {
+            if (PendingTab >= 0) { tab = PendingTab; PendingTab = -1; }
             tabs.Children.Clear();
             var labels = new[] { ("视频", "\uE714"), ("收藏", "\uE8F1"), ("历史", "\uE81C") };
             for (var i = 0; i < labels.Length; i++)
@@ -278,15 +281,28 @@ internal static class SiteVideosView
         }
 
         // Returning from the player shows new favorites, history and site failures.
-        page.Loaded += (_, _) =>
+        // The page stays mounted under the player, so Loaded alone misses that return.
+        var active = false;
+        void Enter()
         {
+            if (active || !page.IsLoaded) return;
+            active = true;
             Show();
             if (!play) return;
             play = false;
             var sites = Sites().Where(site => chosen.Contains(site.Key)).ToArray();
             if (sites.Length > 0) _ = StartAsync(sites);
-        };
-        page.Unloaded += (_, _) => pending?.Cancel();
+        }
+        void Leave()
+        {
+            if (!active) return;
+            active = false;
+            pending?.Cancel();
+        }
+        page.Loaded += (_, _) => { if (SectionLifecycle.IsActive(page)) Enter(); };
+        page.Unloaded += (_, _) => Leave();
+        SectionLifecycle.OnActivated(page, Enter);
+        SectionLifecycle.OnDeactivated(page, Leave);
         return page;
     }
 }

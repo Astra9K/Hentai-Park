@@ -769,10 +769,24 @@ internal static class MediaPlayerView
                 Label();
                 hostWindow.ShowToast(L.Tr(clips.GestureMode ? "左右滑动调进度，上下滑动调音量" : "上下滑动切换视频"));
             };
-            // 沉浸模式右侧已有收藏按钮。
+            // 沉浸模式右侧已有收藏和下载按钮。
             if (!immersive) secondary.Children.Add(heart);
+            if (!immersive && !offline && liveSource?.Manifest.Capabilities.Videos == true && detail.EffectiveChapters.Count > 0)
+                secondary.Children.Add(MediaIconButton("\uE896", L.Tr("下载"), async () =>
+                    await ChapterDirectory.ChooseAsync(hostWindow, detail, true, false, () => Task.CompletedTask)));
             secondary.Children.Add(folders);
             secondary.Children.Add(gestures);
+            if (!immersive)
+            {
+                var saved = new MenuFlyout();
+                foreach (var (label, history) in new[] { ("收藏", false), ("历史", true) })
+                {
+                    var row = new MenuFlyoutItem { Text = L.Tr(label) };
+                    row.Click += (_, _) => { SiteVideosView.PendingTab = history ? 2 : 1; hostWindow.GoBack(); };
+                    saved.Items.Add(row);
+                }
+                secondary.Children.Add(ParkKit.DropDownButton(L.Tr("更多"), saved, "\uE712"));
+            }
             Label();
             rootGrid.Loaded += async (_, _) => await Change(() => Task.CompletedTask);
         }
@@ -817,7 +831,11 @@ internal static class MediaPlayerView
                 {
                     if (clips != null) { clips.AutoPlay = value; ApplyLooping(); }
                     else autoplay = value;
-                }, showSite: clips?.IsMixed == true);
+                }, showSite: clips?.IsMixed == true, browseSaved: clips?.IsMixed == true ? history =>
+                {
+                    SiteVideosView.PendingTab = history ? 2 : 1;
+                    hostWindow.GoBack();
+                } : null);
             playerSurface.Children.Insert(playerSurface.Children.IndexOf(overlay), portraitLayer);
         }
         void LabelEpisodes()

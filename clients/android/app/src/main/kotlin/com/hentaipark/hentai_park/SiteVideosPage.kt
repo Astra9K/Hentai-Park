@@ -131,7 +131,11 @@ internal fun SiteVideosPage(
                 }
         }
     }
-    if (session.playing) SiteVideoPlayer(store, prefs, session, catalog.orEmpty(), open) {
+    if (session.playing) SiteVideoPlayer(store, prefs, session, catalog.orEmpty(), open, browseSaved = { history ->
+        session.stop()
+        tab = if (history) 2 else 1
+        changed()
+    }) {
         session.stop()
         changed()
     }
@@ -303,6 +307,7 @@ private fun SiteVideoPlayer(
     session: SiteVideoSession,
     catalog: List<JSONObject>,
     open: (String, String, JSONObject?) -> Unit,
+    browseSaved: (history: Boolean) -> Unit,
     back: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -382,5 +387,6 @@ private fun SiteVideoPlayer(
         imagesOf = { source -> images[source] },
         muted = session.muted,
         onMuted = { session.muted = it },
+        browseSaved = browseSaved,
     )
 }
