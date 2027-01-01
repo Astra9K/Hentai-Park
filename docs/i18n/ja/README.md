@@ -18,11 +18,11 @@
 
 ## このフォークの特徴 · Android / Windows
 
-[Astra9K · APK / Windows x64 ZIP](https://github.com/Astra9K/Hentai-Park/releases/latest) · [元のプロジェクト · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+[Astra9K · v0.20.4 · Android arm64 APK / Windows x64 EXE](https://github.com/Astra9K/Hentai-Park/releases/latest) · [元のプロジェクト · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
 
 初回にサイトを選ぶと、複数サイトの動画を縦画面で連続再生できます。開始時のミュート、先読み（0～5本）、ジェスチャー、スリープタイマーを設定できます。
 
-> Android 版は署名が異なります。元のアプリを削除する前に、機種変更用のバックアップをアプリ外に保存してください。Windows x64 ポータブル版は未署名です。fork.3 以前のアプリ内更新は元のプロジェクトを参照するため、このフォークの更新はこちらから入手してください。
+> Android 版は署名が異なります。元のアプリを削除する前に、機種変更用のバックアップをアプリ外に保存してください。Windows x64 インストーラーは未署名です。fork.3 以前のアプリ内更新は元のプロジェクトを参照するため、このフォークの更新はこちらから入手してください。
 
 ## 各プラットフォームの概要（元のプロジェクトを含む）
 

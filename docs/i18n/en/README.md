@@ -18,11 +18,11 @@
 
 ## Fork highlights · Android / Windows
 
-[Astra9K · APK / Windows x64 ZIP](https://github.com/Astra9K/Hentai-Park/releases/latest) · [Upstream · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+[Astra9K · v0.20.4 · Android arm64 APK / Windows x64 EXE](https://github.com/Astra9K/Hentai-Park/releases/latest) · [Upstream · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
 
 Pick sites once for a mixed portrait feed. Set mute on entry, preload 0–5 videos, choose gestures and set a sleep timer.
 
-> Android signatures differ. Export a portable backup outside the app before uninstalling the original. The Windows x64 portable build is unsigned. In fork.3 and earlier, in-app updates point upstream. Download here to keep fork features.
+> Android signatures differ. Export a portable backup outside the app before uninstalling the original. The Windows x64 installer is unsigned. In fork.3 and earlier, in-app updates point upstream. Download here to keep fork features.
 
 ## Platform overview (includes upstream builds)
 

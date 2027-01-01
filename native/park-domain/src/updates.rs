@@ -116,7 +116,8 @@ impl Release {
             "macos" => asset.name.ends_with("-macos-universal-adhoc.zip"),
             "ios" => asset.name.ends_with("-ios-arm64-unsigned.ipa"),
             "windows-x64-setup" => {
-                asset.name.ends_with("-windows-x64-setup.exe")
+                asset.name == format!("HentaiPark-{}-x64.exe", self.version)
+                    || asset.name.ends_with("-windows-x64-setup.exe")
                     || asset.name.ends_with("-windows-x64-setup-unsigned.exe")
             }
             "windows-x64-portable" => {
@@ -165,7 +166,7 @@ impl ReleaseAsset {
         if let Some(tail) = name.strip_prefix(&format!("HentaiPark-{version}-")) {
             if !matches!(
                 tail,
-                "arm64.apk" | "armv7.apk" | "x86_64.apk" | "x64.zip" | "arm64.zip"
+                "x64.exe" | "arm64.apk" | "armv7.apk" | "x86_64.apk" | "x64.zip" | "arm64.zip"
             ) {
                 let package = match tail.split_once('-')? {
                     (n, package) if valid_build(n) => package,
@@ -235,6 +236,18 @@ mod tests {
             "body": "## 中文\n\n### 改进\n\n- test",
             "assets": []
         })
+    }
+
+    #[test]
+    fn installer_is_never_used_as_a_portable_archive() {
+        let mut doc = release("v0.20.4", false);
+        let name = "HentaiPark-0.20.4-x64.exe";
+        doc["assets"] = json!([{"name": name, "size": 123, "digest": format!("sha256:{}", "b".repeat(64)),
+            "browser_download_url":format!("{GITHUB}/download/v0.20.4/{name}")}]);
+        let found = Release::parse(&doc, "0.20.3").unwrap().unwrap();
+        assert_eq!(found.package("windows-x64-setup").unwrap().name, name);
+        assert!(found.package("windows-x64-portable").is_none());
+        assert!(found.package("windows-arm64-setup").is_none());
     }
 
     #[test]
