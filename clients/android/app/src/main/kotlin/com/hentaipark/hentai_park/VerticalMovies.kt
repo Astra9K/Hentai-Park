@@ -530,6 +530,7 @@ internal fun ShortVideoTopBar(
     autoplay: Boolean = false,
     toggleAutoplay: (() -> Unit)? = null,
     onSleepTimer: (() -> Unit)? = null,
+    browseSaved: ((Boolean) -> Unit)? = null,
     muted: Boolean = false,
     onMuted: ((Boolean) -> Unit)? = null,
     gestureMode: Boolean = false,
@@ -635,7 +636,15 @@ internal fun ShortVideoTopBar(
                         }
                         ParkDropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             extraActions?.invoke { menu = false }
-                            val hasTop = onRefresh != null || toggleAutoplay != null || onSleepTimer != null
+                            if (browseSaved != null) {
+                                ParkMenuItem(prefs.tr("收藏"), R.drawable.nav_favorites) {
+                                    menu = false; browseSaved(false)
+                                }
+                                ParkMenuItem(prefs.tr("历史"), R.drawable.restore_order) {
+                                    menu = false; browseSaved(true)
+                                }
+                            }
+                            val hasTop = onRefresh != null || toggleAutoplay != null || onSleepTimer != null || browseSaved != null
                             if (onRefresh != null) {
                                 ParkMenuItem(prefs.tr("刷新"), R.drawable.refresh_action) {
                                     menu = false; onRefresh()
@@ -943,6 +952,7 @@ internal fun VerticalMovies(
     imagesOf: ((String) -> SourceImages?)? = null,
     muted: Boolean = false,
     onMuted: ((Boolean) -> Unit)? = null,
+    browseSaved: ((Boolean) -> Unit)? = null,
 ) {
     if (clips.isEmpty()) return
     // 站点视频默认使用沉浸模式，不询问。用户明确选过标准模式时仍按其选择。
@@ -1598,6 +1608,7 @@ internal fun VerticalMovies(
                         toggleAutoplay = if (immersive || !drama) { { autoplay = !autoplay } } else null,
                         onSleepTimer = { showSleepTimer = true },
                         onDramaSpeedClick = if (adjustableSpeed) { { showDramaSpeed = true } } else null,
+                        browseSaved = browseSaved,
                         muted = muted,
                         onMuted = onMuted,
                         gestureMode = gestureMode,
@@ -1727,7 +1738,11 @@ internal fun VerticalMovies(
                                     }
 
                                     if (immersive) {
-                                        Column(horizontalAlignment = Alignment.CenterHorizontally) { SocialActions() }
+                                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                            // 站点视频默认沉浸播放，下载放在收藏旁边。
+                                            if (mixed) ClipDownload(Color.White)
+                                            SocialActions()
+                                        }
                                     } else if (!drama) {
                                         Spacer(Modifier.width(ParkGap.s))
                                         Row(verticalAlignment = Alignment.CenterVertically) { StandardClipActions() }
