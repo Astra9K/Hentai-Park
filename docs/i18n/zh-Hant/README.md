@@ -7,12 +7,12 @@
 <p align="center">匯聚本子、裏番、JAV、寫真、影片、小說與遊戲，跨站搜尋、閱讀播放與內容管理，一站完成。</p>
 
 <p align="center">
-  <a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest"><img src="https://img.shields.io/github/v/release/twobirdsfly/Hentai-Park?label=Download&amp;color=C96442" alt="Download"></a>
+  <a href="https://github.com/Astra9K/Hentai-Park/releases/latest"><img src="https://img.shields.io/github/v/release/Astra9K/Hentai-Park?label=Download&amp;color=C96442" alt="Download"></a>
   <img src="https://img.shields.io/badge/18%2B-Adult_content-C96442" alt="18+">
   <img src="https://img.shields.io/badge/Android_7.0%2B-333333" alt="Android 7.0+">
 </p>
 
-<p align="center"><a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest">下載</a> · <a href="#screenshots">產品展示</a> · <a href="#features">功能</a> · <a href="#faq">常見問題</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">回報</a></p>
+<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">下載</a> · <a href="#screenshots">產品展示</a> · <a href="#features">功能</a> · <a href="#faq">常見問題</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">回報</a></p>
 
 > **18+** 僅限成年人在當地法律允許的範圍內使用。內容來自第三方網站；HentaiPark 不託管原站內容。
 

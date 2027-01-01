@@ -7,12 +7,12 @@
 <p align="center">동인지, 성인 애니메이션, JAV, 화보, 영상, 소설과 게임을 둘러보고 보던 곳에서 이어 보세요.</p>
 
 <p align="center">
-  <a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest"><img src="https://img.shields.io/github/v/release/twobirdsfly/Hentai-Park?label=Download&amp;color=C96442" alt="Download"></a>
+  <a href="https://github.com/Astra9K/Hentai-Park/releases/latest"><img src="https://img.shields.io/github/v/release/Astra9K/Hentai-Park?label=Download&amp;color=C96442" alt="Download"></a>
   <img src="https://img.shields.io/badge/18%2B-Adult_content-C96442" alt="18+">
   <img src="https://img.shields.io/badge/Android_7.0%2B-333333" alt="Android 7.0+">
 </p>
 
-<p align="center"><a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest">다운로드</a> · <a href="#screenshots">제품 소개</a> · <a href="#features">기능</a> · <a href="#faq">FAQ</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">문제 제보</a></p>
+<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">다운로드</a> · <a href="#screenshots">제품 소개</a> · <a href="#features">기능</a> · <a href="#faq">FAQ</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">문제 제보</a></p>
 
 > **18+** 현지 법률이 허용하는 성인만 이용할 수 있습니다. 콘텐츠는 외부 사이트에서 제공하며 HentaiPark는 원본 콘텐츠를 호스팅하지 않습니다.
 

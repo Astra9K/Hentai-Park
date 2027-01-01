@@ -9,12 +9,12 @@
 <p align="center">تصفح الدوجينشي وأنمي البالغين وJAV ومعارض الصور والفيديو والروايات والألعاب، ثم تابع من حيث توقفت.</p>
 
 <p align="center">
-  <a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest"><img src="https://img.shields.io/github/v/release/twobirdsfly/Hentai-Park?label=Download&amp;color=C96442" alt="Download"></a>
+  <a href="https://github.com/Astra9K/Hentai-Park/releases/latest"><img src="https://img.shields.io/github/v/release/Astra9K/Hentai-Park?label=Download&amp;color=C96442" alt="Download"></a>
   <img src="https://img.shields.io/badge/18%2B-Adult_content-C96442" alt="18+">
   <img src="https://img.shields.io/badge/Android_7.0%2B-333333" alt="Android 7.0+">
 </p>
 
-<p align="center"><a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest">تنزيل</a> · <a href="#screenshots">عرض المنتج</a> · <a href="#features">المزايا</a> · <a href="#faq">الأسئلة</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">الإبلاغ</a></p>
+<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">تنزيل</a> · <a href="#screenshots">عرض المنتج</a> · <a href="#features">المزايا</a> · <a href="#faq">الأسئلة</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">الإبلاغ</a></p>
 
 > **18+** للبالغين فقط حيث يسمح القانون المحلي. يأتي المحتوى من مواقع خارجية؛ لا يستضيف HentaiPark محتوى المواقع الأصلية.
 

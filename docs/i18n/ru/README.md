@@ -7,12 +7,12 @@
 <p align="center">Додзинси, хентай-аниме, JAV, фотогалереи, видео, романы и игры — выбирайте интересное и продолжайте с места остановки.</p>
 
 <p align="center">
-  <a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest"><img src="https://img.shields.io/github/v/release/twobirdsfly/Hentai-Park?label=Download&amp;color=C96442" alt="Download"></a>
+  <a href="https://github.com/Astra9K/Hentai-Park/releases/latest"><img src="https://img.shields.io/github/v/release/Astra9K/Hentai-Park?label=Download&amp;color=C96442" alt="Download"></a>
   <img src="https://img.shields.io/badge/18%2B-Adult_content-C96442" alt="18+">
   <img src="https://img.shields.io/badge/Android_7.0%2B-333333" alt="Android 7.0+">
 </p>
 
-<p align="center"><a href="https://github.com/twobirdsfly/Hentai-Park/releases/latest">Скачать</a> · <a href="#screenshots">Демонстрация</a> · <a href="#features">Возможности</a> · <a href="#faq">Вопросы</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">Обратная связь</a></p>
+<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">Скачать</a> · <a href="#screenshots">Демонстрация</a> · <a href="#features">Возможности</a> · <a href="#faq">Вопросы</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">Обратная связь</a></p>
 
 > **18+** Только для совершеннолетних, если это разрешено местным законодательством. Контент поступает со сторонних сайтов; HentaiPark его не размещает.
 
