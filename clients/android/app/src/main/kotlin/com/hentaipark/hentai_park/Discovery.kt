@@ -1032,6 +1032,12 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
     val ordinaryResults = !inDirectory && (feedPage || method == BrowseMethod.SEARCH && !metadata && !short)
     val pagedResults = ordinaryResults || searchLink != null || postTarget != null || ranking
     val switchLayout = ordinaryResults && !article
+    var bulkOpen by remember(source) { mutableStateOf(false) }
+    val bulkAction: (() -> Unit)? = if (sitePage && feedPage && feeds.isNotEmpty() && supportsSiteDownload(site)) {
+        { bulkOpen = true }
+    } else null
+    if (bulkOpen) SiteDownloadDialog(store, prefs, source, site, feeds,
+        blocked = { filter?.matchItem(source, it) != null }, close = { bulkOpen = false })
     if (sitePage || feedPage || postTarget != null) {
         DetailBarActions(title = siteName.takeIf { sitePage }) {
             if (browseTools && site.optJSONObject("account") != null) {
@@ -1050,6 +1056,11 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
                     Icon(painterResource(R.drawable.search_action), prefs.tr("在此站点搜索"))
                 }
             }
+            if (bulkAction != null && !ordinaryResults) {
+                IconButton(onClick = bulkAction) {
+                    Icon(painterResource(R.drawable.nav_downloads), prefs.tr("整站下载"))
+                }
+            }
             if (browseTools && sitePage && !ordinaryResults) {
                 IconButton(onClick = { showSettings = true }) {
                     Icon(painterResource(R.drawable.tune), prefs.tr("站点设置"))
@@ -1058,6 +1069,7 @@ internal fun SiteBrowser(store:ProgressStore, prefs:ReaderPreferences, source:St
             if (searching && !ranking && !ordinaryResults) PageTranslationAction(prefs, translation, true) { translation = it }
             if (ordinaryResults || postTarget != null || searchLink != null) {
                 SiteBrowseActions(prefs, busy || !canLoad, ordinaryResults, switchLayout, listMode, showBlocked, supportsPreviews, hidePreviews,
+                    downloadSite = bulkAction,
                     settings = if (browseTools && sitePage) ({ showSettings = true }) else null,
                     translate = { showTranslation = true },
                     refresh = { restartFeed() }, toggleLayout = { listMode = !listMode },

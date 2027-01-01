@@ -26,6 +26,7 @@ internal sealed class SourceHeader
     private readonly TextBlock _name;
     private readonly string _title;
 
+    internal Button DownloadSite { get; } = ParkKit.CompactIconButton("\uE896", L.Tr("整站下载"));
     internal Button Layout { get; } = ParkKit.CompactIconButton("\uE8FD", L.Tr("列表"));
     internal Button Filter { get; } = ParkKit.CompactIconButton("\uE71C", L.Tr("筛选"));
 
@@ -68,7 +69,7 @@ internal sealed class SourceHeader
         var buttons = new StackPanel
         {
             Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center,
-            Children = { _search, Layout, Filter, _expand },
+            Children = { _search, Layout, Filter, DownloadSite, _expand },
         };
         Grid.SetColumn(buttons, 1);
         _strip.Children.Add(buttons);

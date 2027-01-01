@@ -675,6 +675,19 @@ public static class DiscoverAndSearchViews
             Padding = new Thickness(0, 0, 0, 10), Child = feeds,
         };
         var header = new SourceHeader(pageGrid, rec.Manifest.Name, brandStack, topGrid, feedLine, searchBox, focusSearch);
+        if (!reference && SiteDownload.Supports(rec.Manifest))
+        {
+            var downloadSite = ParkKit.TonalButton(L.Tr("整站下载"), "\uE896");
+            downloadSite.VerticalAlignment = VerticalAlignment.Center;
+            brandStack.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+            Grid.SetColumn(downloadSite, 2);
+            brandStack.Children.Add(downloadSite);
+            async void DownloadAll(object sender, RoutedEventArgs args) =>
+                await SiteDownload.ShowAsync(window, pageGrid, rec.Manifest);
+            downloadSite.Click += DownloadAll;
+            header.DownloadSite.Click += DownloadAll;
+        }
+        else header.DownloadSite.Visibility = Visibility.Collapsed;
         if (searchTools.Visibility == Visibility.Visible || rec.Manifest.Feeds.Any(f => f.DirectoryOption is not null))
             pageGrid.Tag = new MainWindow.LocalSearchPage(header.FocusSearch, () => header.SearchAvailable);
 

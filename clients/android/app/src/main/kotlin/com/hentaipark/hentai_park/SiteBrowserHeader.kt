@@ -17,7 +17,7 @@ internal fun SiteBrowseActions(
     prefs: ReaderPreferences, busy: Boolean, ordinaryResults: Boolean, switchLayout: Boolean, listMode: Boolean,
     showBlocked: Boolean, supportsPreviews: Boolean, hidePreviews: Boolean,
     refresh: () -> Unit, toggleLayout: () -> Unit, toggleBlocked: () -> Unit, togglePreviews: () -> Unit,
-    choosePage: () -> Unit, scrollUp: () -> Unit, translate: () -> Unit, settings: (() -> Unit)?,
+    downloadSite: (() -> Unit)?, choosePage: () -> Unit, scrollUp: () -> Unit, translate: () -> Unit, settings: (() -> Unit)?,
 ) {
     IconButton(enabled = !busy, onClick = refresh) {
         Icon(painterResource(R.drawable.refresh_action), prefs.tr("刷新"))
@@ -52,6 +52,9 @@ internal fun SiteBrowseActions(
                     ) { togglePreviews(); open = false }
                 }
                 ParkMenuSection(prefs.tr("管理"), showDivider = true)
+                if (downloadSite != null) ParkMenuItem(prefs.tr("整站下载"), R.drawable.nav_downloads) {
+                    open = false; downloadSite()
+                }
                 ParkMenuItem(prefs.tr("跳转指定页"), R.drawable.swap_vertical, enabled = !busy) {
                     choosePage(); open = false
                 }
