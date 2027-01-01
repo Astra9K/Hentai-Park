@@ -20,7 +20,7 @@
 
 ## مزايا هذه النسخة · Android / Windows
 
-[Astra9K · v0.20.0-fork.2](https://github.com/Astra9K/Hentai-Park/releases/tag/v0.20.0-fork.2) · [المشروع الأصلي · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+[Astra9K · APK / Windows x64 ZIP](https://github.com/Astra9K/Hentai-Park/releases/latest) · [المشروع الأصلي · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
 
 اختر المواقع مرة واحدة لمشاهدة مقاطعها في موجز عمودي موحّد. يمكنك ضبط كتم الصوت عند الدخول والتحميل المسبق من 0 إلى 5 مقاطع والإيماءات ومؤقت النوم.
 

@@ -18,7 +18,7 @@
 
 ## Особенности форка · Android / Windows
 
-[Astra9K · v0.20.0-fork.2](https://github.com/Astra9K/Hentai-Park/releases/tag/v0.20.0-fork.2) · [Исходный проект · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+[Astra9K · APK / Windows x64 ZIP](https://github.com/Astra9K/Hentai-Park/releases/latest) · [Исходный проект · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
 
 Выберите сайты для общей вертикальной ленты. Настройте отключение звука при входе, предзагрузку от 0 до 5 видео, жесты и таймер сна.
 
