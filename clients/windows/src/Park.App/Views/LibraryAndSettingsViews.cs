@@ -2265,7 +2265,7 @@ public static partial class LibraryAndSettingsViews
             var dialog = ParkKit.CreateDialog(licenses.XamlRoot, L.Tr("开源许可证"), content, close: L.Tr("返回"));
             await dialog.ShowAsync();
         };
-        body.Children.Add(SettingsCard($"HentaiPark Windows v{PublicContract.AppVersion}+{PublicContract.BuildNumber} · AGPL-3.0-only",
+        body.Children.Add(SettingsCard($"HentaiPark Windows v{ForkVersion}+{PublicContract.BuildNumber} · AGPL-3.0-only",
         [
             UpdateControls(hostWindow),
             licenses,

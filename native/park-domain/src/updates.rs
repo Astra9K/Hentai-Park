@@ -1,7 +1,7 @@
 use semver::Version;
 use serde_json::Value;
 
-const GITHUB: &str = "https://github.com/twobirdsfly/Hentai-Park/releases";
+const GITHUB: &str = "https://github.com/Astra9K/Hentai-Park/releases";
 #[derive(Debug)]
 pub struct InvalidRelease;
 #[derive(Clone)]
@@ -20,6 +20,15 @@ pub struct Release {
     pub prerelease: bool,
     assets: Vec<ReleaseAsset>,
 }
+// GitHub marks fork.N builds as regular releases despite the SemVer suffix.
+fn fork_version(version: &Version) -> bool {
+    version
+        .pre
+        .as_str()
+        .strip_prefix("fork.")
+        .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
 impl Release {
     pub fn parse_any(payload: &Value, current: &str) -> Result<Option<Self>, InvalidRelease> {
         let current = Version::parse(current).map_err(|_| InvalidRelease)?;
@@ -33,7 +42,7 @@ impl Release {
         let tag = payload["tag_name"].as_str().ok_or(InvalidRelease)?;
         let text = tag.strip_prefix('v').unwrap_or(tag);
         let mut version = Version::parse(text).map_err(|_| InvalidRelease)?;
-        let prerelease = payload_prerelease || !version.pre.is_empty();
+        let prerelease = payload_prerelease || (!version.pre.is_empty() && !fork_version(&version));
         let url = format!("{GITHUB}/tag/{tag}");
         if payload["html_url"] != url {
             return Err(InvalidRelease);
@@ -69,7 +78,8 @@ impl Release {
         let mut current = Version::parse(current).map_err(|_| InvalidRelease)?;
         version.build = semver::BuildMetadata::EMPTY;
         current.build = semver::BuildMetadata::EMPTY;
-        if release.prerelease || version == current {
+        if release.prerelease || version == current || (fork_version(&current) && release.downgrade)
+        {
             return Ok(None);
         }
         Ok(Some(release))
@@ -139,8 +149,13 @@ impl Release {
 impl ReleaseAsset {
     fn parse(row: &Value, tag: &str, version: &str) -> Option<Self> {
         let name = row["name"].as_str()?;
-        let build = if let Some(tail) = name.strip_prefix(&format!("HentaiPark-{version}-")) {
-            let (build, package) = tail.split_once('-')?;
+        let valid_build = |n: &str| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit());
+        if let Some(tail) = name.strip_prefix(&format!("HentaiPark-{version}-")) {
+            let package = match tail.split_once('-')? {
+                (n, package) if valid_build(n) => package,
+                _ if fork_version(&Version::parse(version).ok()?) => tail,
+                _ => return None,
+            };
             if !matches!(
                 package,
                 "android-arm64-v8a.apk"
@@ -161,13 +176,13 @@ impl ReleaseAsset {
             ) {
                 return None;
             }
-            build
         } else {
-            name.strip_prefix(&format!("hentai-park_{version}-"))?
-                .strip_suffix("_amd64.deb")?
-        };
-        if build.is_empty() || !build.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
+            let build = name
+                .strip_prefix(&format!("hentai-park_{version}-"))?
+                .strip_suffix("_amd64.deb")?;
+            if !valid_build(build) {
+                return None;
+            }
         }
         let url = format!("{GITHUB}/download/{tag}/{name}");
         let size = row["size"]
@@ -199,10 +214,41 @@ mod tests {
             "draft": false,
             "prerelease": prerelease,
             "tag_name": tag,
-            "html_url": format!("https://github.com/twobirdsfly/Hentai-Park/releases/tag/{tag}"),
+            "html_url": format!("https://github.com/Astra9K/Hentai-Park/releases/tag/{tag}"),
             "body": "## 中文\n\n### 改进\n\n- test",
             "assets": []
         })
+    }
+
+    #[test]
+    fn fork_updates_match_packages_and_respect_release_order() {
+        let tag = "v0.20.0-fork.10";
+        let mut doc = release(tag, false);
+        let asset = |suffix: &str| {
+            let name = format!("HentaiPark-0.20.0-fork.10-{suffix}");
+            json!({"browser_download_url":format!("{GITHUB}/download/{tag}/{name}"),
+                "name":name,"size":123,"digest":format!("sha256:{}", "a".repeat(64))})
+        };
+        doc["assets"] = json!([
+            asset("android-arm64-v8a.apk"),
+            asset("windows-x64-portable-unsigned.zip")
+        ]);
+        let found = Release::parse(&doc, "0.20.0-fork.9").unwrap().unwrap();
+        assert!(!found.downgrade && !found.prerelease);
+        assert!(found.apk(&["arm64-v8a".into()]).is_some());
+        assert!(found.package("windows-x64-portable").is_some());
+        for current in ["0.20.0-fork.10", "0.20.0-fork.11"] {
+            assert!(Release::parse(&doc, current).unwrap().is_none());
+        }
+        doc["assets"][0]["browser_download_url"] = json!("https://example.org/test.apk");
+        doc["assets"][1]["digest"] = Value::Null;
+        assert!(Release::parse(&doc, "0.20.0-fork.9")
+            .unwrap()
+            .unwrap()
+            .assets
+            .is_empty());
+        doc["prerelease"] = json!(true);
+        assert!(Release::parse(&doc, "0.20.0-fork.9").unwrap().is_none());
     }
 
     #[test]

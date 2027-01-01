@@ -11,6 +11,9 @@ plugins {
 val repo = rootDir.resolve("../..").canonicalFile
 val packageVersion = Regex("""(?m)^version: ([^+\s]+)\+(\d+)""")
     .find(repo.resolve("pubspec.yaml").readText())!!.groupValues
+val forkRevision = repo.resolve("fork-revision.txt").readText().trim().toInt()
+val forkBuild = packageVersion[2].toInt() + forkRevision
+require(forkRevision > 0 && forkBuild < 1000)
 val generated = layout.buildDirectory.dir("generated/park")
 val runtimeAssets = layout.buildDirectory.dir("generated/sourceAssets")
 val secureStorage = layout.buildDirectory.dir("generated/secureStorage")
@@ -33,8 +36,8 @@ android {
         applicationId = "com.hentaipark.hentai_park"
         minSdk = 24
         targetSdk = 36
-        versionCode = packageVersion[2].toInt()
-        versionName = packageVersion[1]
+        versionCode = forkBuild
+        versionName = "${packageVersion[1]}-fork.$forkRevision"
         if (abis.size == 1) ndk { abiFilters += abis }
     }
     splits.abi {
@@ -75,7 +78,7 @@ androidComponents.onVariants(androidComponents.selector().withBuildType("release
     variant.outputs.forEach { output ->
         val abi = output.filters.singleOrNull { it.filterType == FilterConfiguration.FilterType.ABI }
             ?.identifier ?: abis.single()
-        output.versionCode.set(releaseCodes.getValue(abi) * 1000 + packageVersion[2].toInt())
+        output.versionCode.set(releaseCodes.getValue(abi) * 1000 + forkBuild)
     }
 }
 val ndkDir = androidComponents.sdkComponents.ndkDirectory

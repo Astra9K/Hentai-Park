@@ -22,7 +22,7 @@
 
 Pick sites once for a mixed portrait feed. Set mute on entry, preload 0–5 videos, choose gestures and set a sleep timer.
 
-> Android signatures differ. Export a portable backup outside the app before uninstalling the original. The Windows x64 portable build is unsigned. In-app updates point upstream. Download here to keep fork features.
+> Android signatures differ. Export a portable backup outside the app before uninstalling the original. The Windows x64 portable build is unsigned. In fork.3 and earlier, in-app updates point upstream. Download here to keep fork features.
 
 ## Platform overview (includes upstream builds)
 
