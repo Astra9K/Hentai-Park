@@ -173,7 +173,8 @@ public sealed class VoiceTimeline
         };
         void Ended(MediaPlayer sender, object args) => bar.DispatcherQueue.TryEnqueue(() =>
         {
-            if (autoplay && index + 1 < tracks.Count && !ct.IsCancellationRequested) jump(tracks[index + 1], 0, false);
+            if (ct.IsCancellationRequested || SleepTimer.FinishCurrent()) return;
+            if (autoplay && index + 1 < tracks.Count) jump(tracks[index + 1], 0, false);
         });
         player.MediaEnded += Ended;
         ct.Register(() => { timer.Stop(); player.MediaEnded -= Ended; });

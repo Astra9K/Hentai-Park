@@ -8,19 +8,26 @@ namespace Park.App.Views;
 
 internal static class VerticalSwipe
 {
-    internal static void Attach(Border frame, FrameworkElement picture, Func<object, bool> allowed, Action<int> move)
+    /// <param name="adjust">Takes over drags while gesture mode is on: horizontal axis, travelled fraction, finished.</param>
+    internal static void Attach(Border frame, FrameworkElement picture, Func<object, bool> allowed, Action<int> move,
+        Func<bool>? adjusting = null, Action<bool, double, bool>? adjust = null)
     {
         uint? pointer = null;
         Point start = default;
         bool vertical = false;
+        bool? axis = null;
         var offset = new TranslateTransform();
         picture.RenderTransform = offset;
 
+        double Travel(Point point) => axis == true
+            ? (point.X - start.X) / Math.Max(1, frame.ActualWidth)
+            : (start.Y - point.Y) / Math.Max(1, frame.ActualHeight);
         void Cancel()
         {
             pointer = null;
             offset.Y = 0;
             vertical = false;
+            axis = null;
         }
         frame.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) =>
         {
@@ -40,6 +47,14 @@ internal static class VerticalSwipe
             var point = e.GetCurrentPoint(frame).Position;
             var dx = Math.Abs(point.X - start.X);
             var dy = point.Y - start.Y;
+            if (adjusting?.Invoke() == true && adjust != null)
+            {
+                if (axis == null && Math.Max(dx, Math.Abs(dy)) < 12) return;
+                axis ??= dx > Math.Abs(dy);
+                adjust(axis.Value, Travel(point), false);
+                e.Handled = true;
+                return;
+            }
             if (!vertical)
             {
                 if (Math.Max(dx, Math.Abs(dy)) < 12) return;
@@ -59,6 +74,24 @@ internal static class VerticalSwipe
             if (pointer != e.Pointer.PointerId) return;
             var end = e.GetCurrentPoint(frame).Position;
             var dy = end.Y - start.Y;
+            // A quick flick can end without any move event in between.
+            if (axis == null && adjusting?.Invoke() == true && Math.Max(Math.Abs(end.X - start.X), Math.Abs(dy)) >= 12)
+                axis = Math.Abs(end.X - start.X) > Math.Abs(dy);
+            if (axis is { } horizontal)
+            {
+                var travelled = Travel(end);
+                e.Handled = true;
+                Cancel();
+                picture.ReleasePointerCapture(e.Pointer);
+                adjust?.Invoke(horizontal, travelled, true);
+                return;
+            }
+            if (adjusting?.Invoke() == true)
+            {
+                Cancel();
+                picture.ReleasePointerCapture(e.Pointer);
+                return;
+            }
             var commit = Math.Abs(dy) >= Math.Clamp(frame.ActualHeight * .12, 40, 96)
                 && Math.Abs(dy) >= Math.Abs(end.X - start.X) * 1.35;
             e.Handled |= vertical || commit;

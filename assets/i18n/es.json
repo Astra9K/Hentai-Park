@@ -2530,5 +2530,21 @@
   "标准模式": "Estándar",
   "沉浸模式": "Inmersivo",
   "首次播放时询问": "Preguntar al reproducir por primera vez",
-  "标准模式保留原有布局，沉浸模式以画面为主，操作靠右。稍后可在设置中更改。": "El modo estándar mantiene el diseño actual. El inmersivo da prioridad al vídeo y sitúa los controles a la derecha. Puedes cambiarlo en Ajustes."
+  "标准模式保留原有布局，沉浸模式以画面为主，操作靠右。稍后可在设置中更改。": "El modo estándar mantiene el diseño actual. El inmersivo da prioridad al vídeo y sitúa los controles a la derecha. Puedes cambiarlo en Ajustes.",
+  "睡眠定时": "Temporizador de apagado",
+  "{count} 分钟": "{count} min",
+  "播完当前内容后停止": "Detener al terminar el elemento actual",
+  "剩余 {time}": "Quedan {time}",
+  "睡眠定时已结束，已暂停播放": "El temporizador ha terminado. Reproducción en pausa.",
+  "站点视频": "Vídeos de sitios",
+  "手势操作模式": "Modo de gestos",
+  "左右滑动调进度，上下滑动调音量": "Desliza a los lados para avanzar o retroceder y arriba o abajo para el volumen",
+  "上下滑动切换视频": "Desliza arriba o abajo para cambiar de vídeo",
+  "没有可用的视频站点": "No hay sitios de vídeo disponibles",
+  "勾选的站点会混在一起播放，上下滑动切换视频。": "Los vídeos de los sitios seleccionados se reproducen juntos. Desliza arriba o abajo para cambiar.",
+  "需要先登录该站点": "Primero inicia sesión en este sitio",
+  "开始播放": "Empezar a reproducir",
+  "管理收藏夹": "Gestionar carpetas",
+  "还没有收藏的视频": "Aún no hay vídeos favoritos",
+  "未分类": "Sin categoría"
 }

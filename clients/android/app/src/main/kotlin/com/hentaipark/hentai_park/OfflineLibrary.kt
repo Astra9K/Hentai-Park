@@ -137,6 +137,9 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
     var manualUpdate by remember {mutableIntStateOf(0)}
     val appUpdateCheck = remember { AppUpdateCheck() }
     var tavern by rememberSaveable { mutableStateOf(false) }
+    var siteVideos by rememberSaveable { mutableStateOf(false) }
+    val siteVideoSession = remember { SiteVideoSession() }
+    val siteVideoScope = rememberCoroutineScope()
     var session by rememberSaveable { mutableStateOf<String?>(null) }
     val favoritesFilters = rememberLibraryFilters()
     val downloadsFilters = rememberLibraryFilters()
@@ -291,6 +294,18 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
             discover=false;onlineSource=null;onlineId=null;onlineEpisode=null;onlinePreview=null;onlineSeed=null;aggregate=false;specialty="";subscriptionEventKey=null;subscriptionDetail=null;retry++
         }
         }
+        }
+        return
+    }
+    if (siteVideos) {
+        domainStates.SaveableStateProvider("site-videos") {
+            SiteVideosPage(store, prefs, siteVideoSession, shelves, works, retry, siteVideoScope,
+                open = { site, id, preview -> openDiscovery(site, id, preview = preview) },
+                changed = { retry++ }) {
+                siteVideoSession.stop()
+                siteVideos = false
+                retry++
+            }
         }
         return
     }
@@ -784,6 +799,7 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                         onOpenScope = { homeScopeSheet = true },
                         onSubscriptions = { subscriptions = true },
                         onAllSites = openAllSites.takeIf { homeDomain.isNotEmpty() },
+                        onSiteVideos = { siteVideos = true },
                         onHistory = { openHistory(global = true) },
                         onTranslate = { confirmHomeTranslation = true },
                         showBlocked = shelves.showBlocked,
