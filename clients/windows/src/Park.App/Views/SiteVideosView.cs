@@ -7,6 +7,7 @@ using Park.App.Theme;
 using Park.Core.Configuration;
 using Park.Core.Localization;
 using Park.Core.Models;
+using Park.Engine.Sources;
 using Park.Library;
 
 namespace Park.App.Views;
@@ -16,7 +17,7 @@ internal static class SiteVideosView
 {
     private const int PageSize = 60;
 
-    internal static FrameworkElement Create(MainWindow window, WorkNavigationCallbacks navigation)
+    internal static FrameworkElement Create(MainWindow window, WorkNavigationCallbacks navigation, bool play)
     {
         var colors = ParkTheme.Current;
         var page = new WorkspacePage();
@@ -32,6 +33,8 @@ internal static class SiteVideosView
         string? folder = null;
         var failures = new Dictionary<string, string>(StringComparer.Ordinal);
         CancellationTokenSource? pending = null;
+        // Ticks stay local until confirmed. Saved sites that are missing now keep their place.
+        var chosen = AppSettings.Instance.SiteVideoSites.ToHashSet(StringComparer.Ordinal);
 
         CancellationToken Restart()
         {
@@ -59,28 +62,60 @@ internal static class SiteVideosView
             else _ = ShowSavedAsync(tab == 2, token);
         }
 
+        InstalledSourceRecord[] Sites() => AppHost.Instance.Sources.AllSources.Where(SiteVideoStream.CanPlay).ToArray();
+
+        async Task StartAsync(InstalledSourceRecord[] sites)
+        {
+            var token = Restart();
+            body.Children.Clear();
+            body.Children.Add(ParkKit.PageLoading());
+            var stream = new SiteVideoStream(sites);
+            try
+            {
+                var first = await stream.LoadAsync(1, null, token);
+                var queue = new ShortVideoQueue(first.Items.Where(ShortVideoQueue.Visible).ToArray(), 1, null,
+                    first.HasNext, [], ShortVideoQueue.Visible, stream.LoadAsync, mixed: true);
+                if (!await PlayAsync(queue, 0, 1, token)) window.ShowToast(L.Tr("加载失败"), severity: InfoBarSeverity.Error);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception error) { Report(error); }
+            finally
+            {
+                failures = stream.Failures;
+                if (tab == 0 && !token.IsCancellationRequested) ShowSites();
+            }
+        }
+
+        FrameworkElement Options()
+        {
+            var settings = AppSettings.Instance;
+            var muted = new ToggleSwitch { IsOn = settings.SiteVideoMuted, OnContent = string.Empty, OffContent = string.Empty };
+            muted.Toggled += (_, _) => settings.SiteVideoMuted = muted.IsOn;
+            var preload = new ComboBox { MinWidth = 96, ItemsSource = new[] { 0, 1, 2, 3, 4, 5 }, SelectedIndex = settings.SiteVideoPreload,
+                IsEnabled = !settings.DataSavingMode };
+            preload.SelectionChanged += (_, _) => { if (preload.SelectedIndex >= 0) settings.SiteVideoPreload = preload.SelectedIndex; };
+            var rows = new StackPanel { Spacing = 4, MaxWidth = 520, HorizontalAlignment = HorizontalAlignment.Left };
+            rows.Children.Add(LibraryAndSettingsViews.MakeSettingRow(L.Tr("进入视频页默认静音"), muted));
+            rows.Children.Add(LibraryAndSettingsViews.MakeSettingRow(L.Tr("预加载视频数"), preload));
+            return rows;
+        }
+
         void ShowSites()
         {
             body.Children.Clear();
-            var sites = AppHost.Instance.Sources.AllSources.Where(SiteVideoStream.CanPlay).ToArray();
+            var sites = Sites();
             if (sites.Length == 0)
             {
                 body.Children.Add(ParkKit.EmptyState("\uE714", L.Tr("没有可用的视频站点")));
                 return;
             }
-            var excluded = AppSettings.Instance.SiteVideoExcluded.ToHashSet(StringComparer.Ordinal);
             var checks = new List<CheckBox>();
-            var start = ParkKit.PrimaryButton(L.Tr("开始播放"), "\uE768");
+            var start = ParkKit.PrimaryButton(L.Tr("确认并播放"), "\uE768");
             var all = ParkKit.TonalButton(L.Tr("全选"));
             var syncing = false;
-            void Save()
-            {
-                if (syncing) return;
-                AppSettings.Instance.SiteVideoExcluded = excluded.ToArray();
-                Sync();
-            }
             void Sync()
             {
+                if (syncing) return;
                 start.IsEnabled = checks.Any(check => check.IsChecked == true);
                 ParkKit.SetTonalButtonLabel(all, L.Tr(checks.All(check => check.IsChecked == true) ? "取消全选" : "全选"));
             }
@@ -93,6 +128,7 @@ internal static class SiteVideosView
             actions.Children.Add(start);
             actions.Children.Add(all);
             body.Children.Add(actions);
+            body.Children.Add(Options());
             foreach (var group in sites.GroupBy(site => site.Manifest.Category))
             {
                 body.Children.Add(WorkDetailSection.Heading(L.DomainDisplayName(group.Key)));
@@ -102,9 +138,9 @@ internal static class SiteVideosView
                     var key = site.Key;
                     var label = failures.TryGetValue(key, out var problem)
                         ? $"{site.Manifest.Name} · {L.Tr(problem)}" : site.Manifest.Name;
-                    var check = new CheckBox { Content = label, IsChecked = !excluded.Contains(key), MinWidth = 0 };
-                    check.Checked += (_, _) => { excluded.Remove(key); Save(); };
-                    check.Unchecked += (_, _) => { excluded.Add(key); Save(); };
+                    var check = new CheckBox { Content = label, IsChecked = chosen.Contains(key), MinWidth = 0 };
+                    check.Checked += (_, _) => { chosen.Add(key); Sync(); };
+                    check.Unchecked += (_, _) => { chosen.Remove(key); Sync(); };
                     checks.Add(check);
                     row.Children.Add(check);
                 }
@@ -116,30 +152,12 @@ internal static class SiteVideosView
                 syncing = true;
                 foreach (var check in checks) check.IsChecked = select;
                 syncing = false;
-                Save();
+                Sync();
             };
-            start.Click += async (_, _) =>
+            start.Click += (_, _) =>
             {
-                var chosen = sites.Where(site => !excluded.Contains(site.Key)).ToArray();
-                start.IsEnabled = all.IsEnabled = false;
-                var busy = new ProgressRing { IsActive = true, Width = 24, Height = 24 };
-                actions.Children.Add(busy);
-                var token = Restart();
-                var stream = new SiteVideoStream(chosen);
-                try
-                {
-                    var first = await stream.LoadAsync(1, null, token);
-                    var queue = new ShortVideoQueue(first.Items.Where(ShortVideoQueue.Visible).ToArray(), 1, null,
-                        first.HasNext, [], ShortVideoQueue.Visible, stream.LoadAsync, mixed: true);
-                    if (!await PlayAsync(queue, 0, 1, token)) window.ShowToast(L.Tr("加载失败"), severity: InfoBarSeverity.Error);
-                }
-                catch (OperationCanceledException) { }
-                catch (Exception error) { Report(error); }
-                finally
-                {
-                    failures = stream.Failures;
-                    if (tab == 0 && !token.IsCancellationRequested) ShowSites();
-                }
+                AppSettings.Instance.SiteVideoSites = chosen.ToArray();
+                _ = StartAsync(sites.Where(site => chosen.Contains(site.Key)).ToArray());
             };
             Sync();
         }
@@ -151,7 +169,8 @@ internal static class SiteVideosView
             if (target == null || !window.OwnsActivePage(page)) return target != null;
             var (chapter, position) = await ShortVideoQueue.ResumeAsync(target, token);
             token.ThrowIfCancellationRequested();
-            if (window.OwnsActivePage(page)) MediaPlayerView.Open(window, target, chapter, position, workQueue: queue);
+            if (window.OwnsActivePage(page)) MediaPlayerView.Open(window, target, chapter, position, workQueue: queue,
+                preferences: AppSettings.Instance.SiteVideoMuted ? (1, true, 1) : null);
             return true;
         }
 
@@ -259,7 +278,14 @@ internal static class SiteVideosView
         }
 
         // Returning from the player shows new favorites, history and site failures.
-        page.Loaded += (_, _) => Show();
+        page.Loaded += (_, _) =>
+        {
+            Show();
+            if (!play) return;
+            play = false;
+            var sites = Sites().Where(site => chosen.Contains(site.Key)).ToArray();
+            if (sites.Length > 0) _ = StartAsync(sites);
+        };
         page.Unloaded += (_, _) => pending?.Cancel();
         return page;
     }

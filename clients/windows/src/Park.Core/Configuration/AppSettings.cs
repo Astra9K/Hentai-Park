@@ -63,7 +63,7 @@ public sealed class AppSettings
                 "novelMode", "novelTwoColumn", "novelOrientation", "novelParagraphGap",
                 "novelShowStatus", "novelSpeechRate", "novelTapToPage", "novelTheme", "novelVolumeKeys",
             ],
-            [SettingsDomain.ShortVideo] = ["verticalPlaybackMode", "shortVideoPreloadCount", "shortVideoRetainedCount", "siteVideoExcluded"],
+            [SettingsDomain.ShortVideo] = ["verticalPlaybackMode", "shortVideoPreloadCount", "shortVideoRetainedCount", "siteVideoSites", "siteVideoMuted", "siteVideoPreloadCount"],
             [SettingsDomain.Video] = ["danmakuArea", "voiceBackgroundPlayback"],
             [SettingsDomain.Network] =
             [
@@ -530,13 +530,25 @@ public sealed class AppSettings
         };
         set => Set("verticalPlaybackMode", value);
     }
-    /// <summary>Sites left out of the mixed video stream. Newly installed sites join by default.</summary>
-    public IReadOnlyList<string> SiteVideoExcluded
+    /// <summary>Sites confirmed for the mixed video stream. Empty until the first choice.</summary>
+    public IReadOnlyList<string> SiteVideoSites
     {
-        get => GetStringList("siteVideoExcluded");
-        set => SetNode("siteVideoExcluded", new JsonArray(value.Distinct(StringComparer.Ordinal)
+        get => GetStringList("siteVideoSites");
+        set => SetNode("siteVideoSites", new JsonArray(value.Distinct(StringComparer.Ordinal)
             .Select(key => JsonValue.Create(key)).ToArray()));
     }
+    public bool SiteVideoMuted
+    {
+        get => GetBool("siteVideoMuted", true);
+        set => Set("siteVideoMuted", value);
+    }
+    /// <summary>Upcoming site videos prepared ahead. Separate from the short video feed's own count.</summary>
+    public int SiteVideoPreload
+    {
+        get => Math.Clamp(GetInt32("siteVideoPreloadCount", 2), 0, 5);
+        set => Set("siteVideoPreloadCount", Math.Clamp(value, 0, 5));
+    }
+    public int SiteVideoAhead => DataSavingMode ? 0 : SiteVideoPreload;
     public int ShortVideoAhead => DataSavingMode ? 0 : Math.Clamp(GetInt32("shortVideoPreloadCount", 2), 0, 2);
     public int ShortVideoBehind => ShortVideoAhead == 0 ? 0 : Math.Clamp(GetInt32("shortVideoRetainedCount", 2), 0, 1);
 

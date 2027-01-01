@@ -37,6 +37,7 @@ import org.json.JSONObject
 import uniffi.park_ffi.LibraryWork
 import uniffi.park_ffi.ProgressStore
 import uniffi.park_ffi.SourceImages
+import uniffi.park_ffi.StorageException
 
 /** Outlives the page, so opening a work and returning keeps the stream and its position. */
 internal class SiteVideoSession {
@@ -44,6 +45,10 @@ internal class SiteVideoSession {
     var saved by mutableStateOf<List<MovieClip>?>(null)
     var savedFocus by mutableIntStateOf(0)
     var failures by mutableStateOf(emptyMap<String, String>())
+    /** Set when the page is opened, so returning from the player does not start playback again. */
+    var entering by mutableStateOf(false)
+    /** Kept across clips. Each new playback starts from the saved preference. */
+    var muted by mutableStateOf(false)
     val playing get() = feed != null || saved != null
 
     fun stop() {
@@ -82,6 +87,7 @@ internal fun SiteVideosPage(
             try {
                 val clips = savedClips(store, rows)
                 session.savedFocus = rows.indexOfFirst { it.source == row.source && it.workId == row.workId }.coerceAtLeast(0)
+                session.muted = prefs.siteVideoMuted
                 session.saved = clips
             } catch (e: CancellationException) {
                 throw e
@@ -90,14 +96,26 @@ internal fun SiteVideosPage(
             }
         }
     }
+    fun start(sites: List<JSONObject>) {
+        session.stop()
+        session.failures = emptyMap()
+        session.muted = prefs.siteVideoMuted
+        session.feed = SiteVideoFeed(context, prefs, sites, scope).also { it.fill(0) }
+    }
+    // Sites were confirmed earlier: go straight to the player once the catalog is known.
+    LaunchedEffect(catalog, session.entering, tab) {
+        if (!session.entering) return@LaunchedEffect
+        if (tab == 0 && prefs.siteVideoSites.isNotEmpty()) {
+            val sites = (catalog ?: return@LaunchedEffect)
+                .filter { it.canFlow() && it.getString("key") in prefs.siteVideoSites }
+            if (sites.isNotEmpty()) start(sites)
+        }
+        session.entering = false
+    }
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         Column(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                0 -> SiteVideoPicker(prefs, home, session.failures, back) { sites ->
-                    session.stop()
-                    session.failures = emptyMap()
-                    session.feed = SiteVideoFeed(context, prefs, sites, scope).also { it.fill(0) }
-                }
+                0 -> SiteVideoPicker(prefs, home, session.failures, back, ::start)
                 1 -> SiteVideoFavorites(store, prefs, videos, catalog.orEmpty(), works != null, ::play, open, changed, back)
                 else -> HistoryPage(store, prefs, remember(videos) { videos.filter { it.historyMs != null } },
                     catalog.orEmpty().filter(JSONObject::canFlow), "", revision, null,
@@ -128,8 +146,12 @@ private fun SiteVideoPicker(
     start: (List<JSONObject>) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     val sites = remember(home.catalog) { home.catalog?.filter(JSONObject::canFlow) }
-    val chosen = sites.orEmpty().filter { it.getString("key") !in prefs.siteVideoExcluded }
+    val writes = rememberPreferenceWrites()
+    // Ticks stay local until confirmed. Saved sites that are missing now keep their place.
+    var ticked by rememberSaveable { mutableStateOf(ArrayList(prefs.siteVideoSites)) }
+    val chosen = sites.orEmpty().filter { it.getString("key") in ticked }
     Row(Modifier.fillMaxWidth().padding(horizontal = ParkGap.iconEdge), verticalAlignment = Alignment.CenterVertically) {
         ParkBackButton(prefs, onClick = back)
         Text(prefs.tr("站点视频"), Modifier.weight(1f), style = MaterialTheme.typography.titleLarge,
@@ -137,9 +159,8 @@ private fun SiteVideoPicker(
         if (!sites.isNullOrEmpty()) {
             val all = chosen.size == sites.size
             ParkTool(prefs.tr(if (all) "取消全选" else "全选")) {
-                scope.launch {
-                    prefs.saveSiteVideoExcluded(if (all) sites.map { it.getString("key") }.toSet() else emptySet())
-                }
+                val keys = sites.map { it.getString("key") }.toSet()
+                ticked = ArrayList(if (all) ticked - keys else ticked.toSet() + keys)
             }
         }
     }
@@ -157,6 +178,17 @@ private fun SiteVideoPicker(
             item { Text(prefs.tr("勾选的站点会混在一起播放，上下滑动切换视频。"),
                 Modifier.padding(horizontal = ParkGap.page, vertical = ParkGap.s),
                 style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant) }
+            item {
+                SettingsSwitch(prefs.tr("进入视频页默认静音"), prefs.siteVideoMuted) { value ->
+                    writes.save { prefs.changeSiteVideoMuted(value) }
+                }
+                SettingChoice(prefs.tr("预加载视频数"), prefs.siteVideoPreload, (0..5).associateWith(Int::toString),
+                    enabled = !prefs.dataSaver) {
+                    writes.save { prefs.changeSiteVideoPreload(it) }
+                }
+                if (writes.failed) Text(prefs.tr("保存失败，请重试"), Modifier.padding(horizontal = ParkGap.page),
+                    color = MaterialTheme.colorScheme.error)
+            }
             for ((category, rows) in groups) {
                 item(key = "group/$category") {
                     Text(prefs.tr(domainNames[category] ?: "其他"), Modifier.padding(ParkGap.page, ParkGap.m, ParkGap.page, ParkGap.xs),
@@ -164,11 +196,9 @@ private fun SiteVideoPicker(
                 }
                 items(rows, key = { it.getString("key") }) { site ->
                     val key = site.getString("key")
-                    val selected = key !in prefs.siteVideoExcluded
+                    val selected = key in ticked
                     Row(Modifier.fillMaxWidth().toggleable(selected, role = Role.Checkbox) { on ->
-                        scope.launch {
-                            prefs.saveSiteVideoExcluded(if (on) prefs.siteVideoExcluded - key else prefs.siteVideoExcluded + key)
-                        }
+                        ticked = ArrayList(if (on) ticked + key else ticked - key)
                     }.heightIn(min = 52.dp).padding(horizontal = ParkGap.page, vertical = ParkGap.xs),
                         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(ParkGap.m)) {
                         SiteMark(key, site, prefs, 28.dp)
@@ -185,9 +215,18 @@ private fun SiteVideoPicker(
                 }
             }
         }
-        ParkButton(enabled = chosen.isNotEmpty(), onClick = { start(chosen) },
+        ParkButton(enabled = chosen.isNotEmpty(), onClick = {
+            scope.launch {
+                try {
+                    prefs.saveSiteVideoSites(ticked.toSet())
+                } catch (_: StorageException) {
+                    showParkToast(context, prefs.tr("保存失败，请重试"))
+                }
+                start(chosen)
+            }
+        },
             modifier = Modifier.fillMaxWidth().padding(horizontal = ParkGap.page, vertical = ParkGap.m)) {
-            Text(prefs.tr("开始播放") + " · " + chosen.size)
+            Text(prefs.tr("确认并播放") + " · " + chosen.size)
         }
     }
 }
@@ -341,5 +380,7 @@ private fun SiteVideoPlayer(
         onOpenDetail = { item -> open(item.optString("source"), item.optString("id"), item) },
         siteOf = { source -> manifests[source] },
         imagesOf = { source -> images[source] },
+        muted = session.muted,
+        onMuted = { session.muted = it },
     )
 }

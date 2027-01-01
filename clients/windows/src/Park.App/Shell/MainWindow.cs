@@ -2042,10 +2042,13 @@ public sealed class MainWindow : Window
         primary.BackStack.Clear();
         primary.ForwardStack.Clear();
 
+        // Going back can rebuild the page. Only entering from the sidebar starts playback.
+        var entering = true;
+        bool Entering() => entering && !(entering = false);
         Func<FrameworkElement> factory = section switch
         {
             "rankings" => () => DiscoverAndSearchViews.CreateRankingsView(CreateCallbacks(), this, null),
-            "sitevideos" => () => SiteVideosView.Create(this, CreateCallbacks()),
+            "sitevideos" => () => SiteVideosView.Create(this, CreateCallbacks(), Entering()),
             "reverse" => () => DiscoverAndSearchViews.CreateReverseSearchView(this),
             "library" => () => _shelf.Create(CreateCallbacks(), this),
             "history" => () => new FavoriteShelfView(showHistory: true).Create(CreateCallbacks(), this),
