@@ -12,11 +12,19 @@
   <img src="https://img.shields.io/badge/Android_7.0%2B-333333" alt="Android 7.0+">
 </p>
 
-<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">다운로드</a> · <a href="#screenshots">제품 소개</a> · <a href="#features">기능</a> · <a href="#faq">FAQ</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">문제 제보</a></p>
+<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">다운로드</a> · <a href="#screenshots">제품 소개</a> · <a href="#features">기능</a> · <a href="#faq">FAQ</a> · <a href="https://github.com/Astra9K/Hentai-Park/issues">문제 제보</a></p>
 
 > **18+** 현지 법률이 허용하는 성인만 이용할 수 있습니다. 콘텐츠는 외부 사이트에서 제공하며 HentaiPark는 원본 콘텐츠를 호스팅하지 않습니다.
 
-## 다운로드 및 플랫폼
+## 포크 주요 기능 · Android / Windows
+
+[Astra9K · APK / Windows x64 ZIP](https://github.com/Astra9K/Hentai-Park/releases/latest) · [원본 프로젝트 · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+
+처음에 사이트를 선택하면 여러 사이트의 동영상을 세로로 연속 재생합니다. 시작 시 음소거, 동영상 0~5개 미리 로드, 제스처, 취침 타이머를 설정할 수 있습니다.
+
+> Android 서명이 다릅니다. 기존 앱을 삭제하기 전에 기기 이전용 백업을 앱 외부에 저장하세요. Windows x64 휴대용 버전은 서명되지 않았습니다. 앱 내 업데이트는 원본을 가리키므로 포크 기능을 유지하려면 여기에서 다운로드하세요.
+
+## 플랫폼 안내 (원본 포함)
 
 **일상적으로 쓰기에는 Android 버전과 Windows 버전을 추천합니다.** 두 버전 모두 화면 배치와 조작감을 세심하게 다듬었습니다. 다른 플랫폼에서는 아직 테스트와 개선을 진행하고 있습니다.
 
@@ -110,11 +118,11 @@ Issues에 앱 버전, 사이트와 재현 단계를 알려 주세요. 계정, Co
 
 ## Star History
 
-<a href="https://www.star-history.com/#twobirdsfly/Hentai-Park&amp;Date">
+<a href="https://www.star-history.com/#Astra9K/Hentai-Park&amp;Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date&amp;theme=dark">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
-    <img alt="날짜별 Star 수" src="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date&amp;theme=dark">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date">
+    <img alt="날짜별 Star 수" src="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date">
   </picture>
 </a>
 
@@ -124,7 +132,7 @@ Issues에 앱 버전, 사이트와 재현 단계를 알려 주세요. 계정, Co
 
 Android 버전은 사실 2주쯤 지나니 거의 완성됐어요. 이어서 다른 플랫폼에도 맞춰 볼 생각이었는데, Claude는 제 계정을 막고, Gemini는 툭하면 인증을 요구하고, GPT는 언제든 갑자기 답이 엉뚱해지곤 해서 업데이트가 꽤 늦어졌습니다.
 
-쓰다가 문제가 생기면 [이슈](https://github.com/twobirdsfly/Hentai-Park/issues)로 알려 주세요. 프로젝트 개선을 위한 [PR](https://github.com/twobirdsfly/Hentai-Park/pulls)도 환영합니다.
+쓰다가 문제가 생기면 [이슈](https://github.com/Astra9K/Hentai-Park/issues)로 알려 주세요. 프로젝트 개선을 위한 [PR](https://github.com/Astra9K/Hentai-Park/pulls)도 환영합니다.
 
 ---
 

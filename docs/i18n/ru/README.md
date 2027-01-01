@@ -12,11 +12,19 @@
   <img src="https://img.shields.io/badge/Android_7.0%2B-333333" alt="Android 7.0+">
 </p>
 
-<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">Скачать</a> · <a href="#screenshots">Демонстрация</a> · <a href="#features">Возможности</a> · <a href="#faq">Вопросы</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">Обратная связь</a></p>
+<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">Скачать</a> · <a href="#screenshots">Демонстрация</a> · <a href="#features">Возможности</a> · <a href="#faq">Вопросы</a> · <a href="https://github.com/Astra9K/Hentai-Park/issues">Обратная связь</a></p>
 
 > **18+** Только для совершеннолетних, если это разрешено местным законодательством. Контент поступает со сторонних сайтов; HentaiPark его не размещает.
 
-## Загрузка и платформы
+## Особенности форка · Android / Windows
+
+[Astra9K · APK / Windows x64 ZIP](https://github.com/Astra9K/Hentai-Park/releases/latest) · [Исходный проект · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+
+Выберите сайты для общей вертикальной ленты. Настройте отключение звука при входе, предзагрузку от 0 до 5 видео, жесты и таймер сна.
+
+> Подписи Android различаются. До удаления оригинала сохраните переносимую резервную копию вне папки приложения. Портативная версия Windows x64 не подписана. Встроенное обновление ведёт к оригиналу. Чтобы сохранить функции форка, скачивайте обновления здесь.
+
+## Платформы (включая исходный проект)
 
 **Для повседневного использования рекомендую версии для Android и Windows.** В обеих версиях я тщательно доработал интерфейс и управление. Версии для других платформ ещё проходят тестирование.
 
@@ -110,11 +118,11 @@ https://github.com/user-attachments/assets/d648927a-e4d6-48e8-b8c0-b77349ffd607
 
 ## Star History
 
-<a href="https://www.star-history.com/#twobirdsfly/Hentai-Park&amp;Date">
+<a href="https://www.star-history.com/#Astra9K/Hentai-Park&amp;Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date&amp;theme=dark">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
-    <img alt="Количество звёзд по датам" src="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date&amp;theme=dark">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date">
+    <img alt="Количество звёзд по датам" src="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date">
   </picture>
 </a>
 
@@ -124,7 +132,7 @@ https://github.com/user-attachments/assets/d648927a-e4d6-48e8-b8c0-b77349ffd607
 
 Версия для Android была почти готова недели за две. Дальше я собирался адаптировать её для других платформ, но Claude заблокировал мой аккаунт, Gemini то и дело требовал пройти проверку, а GPT мог в любой момент поглупеть. Из-за этого обновления стали выходить заметно медленнее.
 
-Если столкнётесь с проблемой, откройте [issue](https://github.com/twobirdsfly/Hentai-Park/issues). Буду рад и [пул-реквестам](https://github.com/twobirdsfly/Hentai-Park/pulls) с улучшениями проекта.
+Если столкнётесь с проблемой, откройте [issue](https://github.com/Astra9K/Hentai-Park/issues). Буду рад и [пул-реквестам](https://github.com/Astra9K/Hentai-Park/pulls) с улучшениями проекта.
 
 ---
 

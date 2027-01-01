@@ -12,11 +12,19 @@
   <img src="https://img.shields.io/badge/Android_7.0%2B-333333" alt="Android 7.0+">
 </p>
 
-<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">Download</a> · <a href="#screenshots">Product demo</a> · <a href="#features">Features</a> · <a href="#faq">FAQ</a> · <a href="https://github.com/twobirdsfly/Hentai-Park/issues">Feedback</a></p>
+<p align="center"><a href="https://github.com/Astra9K/Hentai-Park/releases/latest">Download</a> · <a href="#screenshots">Product demo</a> · <a href="#features">Features</a> · <a href="#faq">FAQ</a> · <a href="https://github.com/Astra9K/Hentai-Park/issues">Feedback</a></p>
 
 > **18+** Adults only, where permitted by local law. Content comes from third-party sites; HentaiPark does not host it.
 
-## Download and platforms
+## Fork highlights · Android / Windows
+
+[Astra9K · APK / Windows x64 ZIP](https://github.com/Astra9K/Hentai-Park/releases/latest) · [Upstream · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+
+Pick sites once for a mixed portrait feed. Set mute on entry, preload 0–5 videos, choose gestures and set a sleep timer.
+
+> Android signatures differ. Export a portable backup outside the app before uninstalling the original. The Windows x64 portable build is unsigned. In-app updates point upstream. Download here to keep fork features.
+
+## Platform overview (includes upstream builds)
 
 **For everyday use, I recommend Android and Windows.** I’ve fine-tuned the layout and controls on both platforms. The other versions are still in testing.
 
@@ -110,11 +118,11 @@ Use Issues and include the app version, site and steps to reproduce. Redact acco
 
 ## Star History
 
-<a href="https://www.star-history.com/#twobirdsfly/Hentai-Park&amp;Date">
+<a href="https://www.star-history.com/#Astra9K/Hentai-Park&amp;Date">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date&amp;theme=dark">
-    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
-    <img alt="Stars over time" src="https://api.star-history.com/svg?repos=twobirdsfly/Hentai-Park&amp;type=Date">
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date&amp;theme=dark">
+    <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date">
+    <img alt="Stars over time" src="https://api.star-history.com/svg?repos=Astra9K/Hentai-Park&amp;type=Date">
   </picture>
 </a>
 
@@ -124,7 +132,7 @@ It started when a friend complained about how much trouble it was to find things
 
 The Android app was mostly done in about two weeks. I planned to bring it to other platforms next, but Claude banned my account, Gemini kept asking me to verify my identity, and GPT could get dumber at any moment. That slowed updates down quite a bit.
 
-If you run into a problem, please open an [issue](https://github.com/twobirdsfly/Hentai-Park/issues). [PRs](https://github.com/twobirdsfly/Hentai-Park/pulls) to improve the project are welcome too.
+If you run into a problem, please open an [issue](https://github.com/Astra9K/Hentai-Park/issues). [PRs](https://github.com/Astra9K/Hentai-Park/pulls) to improve the project are welcome too.
 
 ---
 
