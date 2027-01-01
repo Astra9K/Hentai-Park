@@ -14,6 +14,15 @@ namespace Park.App.Views;
 
 public static partial class LibraryAndSettingsViews
 {
+    private static readonly string ForkVersion = ReadForkVersion();
+
+    private static string ReadForkVersion()
+    {
+        using var reader = new System.IO.StreamReader(typeof(LibraryAndSettingsViews).Assembly
+            .GetManifestResourceStream("Park.ForkRevision")!);
+        return $"{PublicContract.AppVersion}-fork.{reader.ReadToEnd().Trim()}";
+    }
+
     private static bool startupChecked;
     private static bool checkingApp, checkingPlugins;
 
@@ -125,7 +134,7 @@ public static partial class LibraryAndSettingsViews
         {
             using var request = new Request();
             var service = AppHost.Instance.TextService ?? throw new InvalidOperationException();
-            using var release = await Task.Run(() => service.CheckAppRelease(PublicContract.AppVersion, !automatic, request));
+            using var release = await Task.Run(() => service.CheckAppRelease(ForkVersion, !automatic, request));
             if (!owner.IsLoaded || automatic && (!settings.AutoAppUpdates || settings.Incognito)) return;
             if (release == null)
             {
@@ -144,7 +153,7 @@ public static partial class LibraryAndSettingsViews
                 var name = chosen.PackageName(platform);
                 var body = new StackPanel { Spacing = 8 };
                 void Text(string text) => body.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap });
-                Text($"{PublicContract.AppVersion} → {version}");
+                Text($"{ForkVersion} → {version}");
                 if (info["downgrade"]!.GetValue<bool>())
                     Text(L.Tr("官方最新版本的版本号低于当前已安装版本。继续将回退版本号，请确认后再安装。"));
                 Text(name ?? L.Tr("没有适合此设备的安装包，请前往官方发布页下载"));

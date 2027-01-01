@@ -22,7 +22,7 @@
 
 Elige sitios una vez para combinar sus vídeos en vertical. Configura el silencio inicial, la precarga de 0 a 5 vídeos, los gestos y el temporizador de apagado.
 
-> Las firmas de Android difieren. Exporta una copia portátil fuera de la aplicación antes de desinstalar la original. La versión portátil de Windows x64 no está firmada. El actualizador apunta al original. Descarga aquí para conservar las funciones del fork.
+> Las firmas de Android difieren. Exporta una copia portátil fuera de la aplicación antes de desinstalar la original. La versión portátil de Windows x64 no está firmada. En fork.3 y anteriores, el actualizador apunta al original. Descarga aquí para conservar las funciones del fork.
 
 ## Plataformas (incluye versiones originales)
 

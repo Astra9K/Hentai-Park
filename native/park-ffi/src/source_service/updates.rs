@@ -9,8 +9,8 @@ use std::{
     time::Instant,
 };
 
-const LATEST: &str = "https://api.github.com/repos/twobirdsfly/Hentai-Park/releases/latest";
-const RELEASES: &str = "https://api.github.com/repos/twobirdsfly/Hentai-Park/releases?per_page=100";
+const LATEST: &str = "https://api.github.com/repos/Astra9K/Hentai-Park/releases/latest";
+const RELEASES: &str = "https://api.github.com/repos/Astra9K/Hentai-Park/releases?per_page=100";
 #[derive(Object)]
 pub struct AppRelease {
     release: Release,
@@ -114,7 +114,8 @@ impl SourceService {
         let current_version = current.split('+').next().unwrap_or(&current);
         // Android pre-release builds carry a build suffix (for example
         // `0.17.3+94`) even when the Git tag itself is stable.
-        let current_pre = current_version.contains('-') || current.contains('+');
+        let current_pre = !current_version.contains("-fork.")
+            && (current_version.contains('-') || current.contains('+'));
         let is_candidate = |candidate: &Release| {
             candidate.version != current_version && (!candidate.downgrade || current_pre)
         };
