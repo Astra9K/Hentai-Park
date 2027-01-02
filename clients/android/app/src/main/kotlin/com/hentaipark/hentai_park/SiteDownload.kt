@@ -154,7 +154,7 @@ private class SiteScan(val context: Context, val store: ProgressStore, val prefs
         val media = site.getString("type")
         val rows = detail.optJSONArray("chapters").objects()
         val single = if (rows.isEmpty()) detail.optString("singleChapterId").ifBlank { "_" } else null
-        if (rows.isEmpty() && detail.has("chapters") && media in setOf("comic", "novel")) return false
+        if (rows.isEmpty() && !detail.isNull("chapters") && media in setOf("comic", "novel")) return false
         val book = DownloadBook(source, id, title, media, site.optString("category"),
             detail.optString("cover").ifBlank { preview.optString("cover") }.ifBlank { null }, single)
         val bundle = media in setOf("voice", "article", "mixed")

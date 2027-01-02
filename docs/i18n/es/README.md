@@ -18,7 +18,7 @@
 
 ## Novedades del fork · Android / Windows
 
-[Astra9K · v0.20.6 · Android arm64 APK / Windows x64 EXE](https://github.com/Astra9K/Hentai-Park/releases/latest) · [Proyecto original · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+[Astra9K · v0.20.7 · Android arm64 APK / Windows x64 EXE](https://github.com/Astra9K/Hentai-Park/releases/latest) · [Proyecto original · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
 
 Elige sitios una vez para combinar sus vídeos en vertical. Configura el silencio inicial, la precarga de 0 a 5 vídeos, los gestos y el temporizador de apagado.
 
