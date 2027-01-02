@@ -1907,6 +1907,7 @@
   "同时下载站点数": "Sites downloading at once",
   "每站同时下载作品数": "Simultaneous downloads per site",
   "下载并发设置": "Download concurrency settings",
+  "每站作品数是并发上限。使用计费网络、带宽较低或下载失败时会减少并发，网络恢复后逐步增加。并发页数仅用于漫画图片。调低上限不会中断正在下载的任务。": "The per-site limit caps simultaneous downloads. On metered or slow connections, or after a failure, fewer downloads run at once. Concurrency increases gradually as the connection recovers. The page limit applies only to comic images. Lowering limits does not interrupt active downloads.",
   "站点与作品并发适用于漫画、视频、小说和游戏直链。并发页数仅用于漫画图片。调低上限不会中断正在下载的任务。": "Site and work limits apply to comics, videos, novels and direct game downloads. Concurrent pages apply only to comic images. Lowering a limit does not interrupt active downloads.",
   "debug 日志": "Debug logs",
   "已开启，仅本次运行有效": "Enabled for this run only",
