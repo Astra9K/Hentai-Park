@@ -27,12 +27,40 @@ fn plain_siblings(parent: &Path) -> bool {
     true
 }
 
-fn sibling_hash(name: &str) -> bool {
-    name.len() == 64
-        && name
-            .bytes()
-            .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
+// Only exact lowercase hash suffixes may be skipped. Legacy or malformed
+// paths sort into the empty group, which is always checked.
+macro_rules! directory_group {
+    () => {
+        "CASE WHEN typeof(dir)='text' AND instr(dir,char(0))=0
+          AND length(substr(dir,-64))=64
+          AND substr(dir,-64) NOT GLOB '*[^0-9a-f]*'
+          THEN substr(dir,1,length(dir)-64) ELSE '' END"
+    };
 }
+
+pub(super) fn ensure_directory_index(db: &Connection) -> Result<()> {
+    db.prepare_cached(concat!(
+        "CREATE INDEX IF NOT EXISTS download_directory_group_v1 ON download_tasks(",
+        directory_group!(),
+        ",dir)"
+    ))?
+    .execute([])?;
+    Ok(())
+}
+
+// Two disjoint range scans exclude ordinary siblings. Keep the exact
+// destination even if the directory does not exist yet.
+const CANDIDATES: &str = concat!(
+    "SELECT dir FROM download_tasks WHERE uid != ?1 AND ",
+    directory_group!(),
+    " < ?2",
+    " UNION ALL SELECT dir FROM download_tasks WHERE uid != ?1 AND ",
+    directory_group!(),
+    " > ?2",
+    " UNION ALL SELECT dir FROM download_tasks WHERE uid != ?1 AND ",
+    directory_group!(),
+    " = ?2 AND dir = ?3"
+);
 
 /// 基线在每条任务记录内保存所选卷。只在能够确认卷、站点和作品归属后操作文件。
 pub fn owned_directory(db: &Connection, source: &str, work: &str, dir: &Path) -> Result<PathBuf> {
@@ -59,26 +87,24 @@ pub fn owned_directory(db: &Connection, source: &str, work: &str, dir: &Path) ->
         }
     }
     let parent = real.parent().ok_or(Error::Invalid)?;
-    let prefix = parent
-        .to_str()
-        .map(|s| format!("{s}{}", std::path::MAIN_SEPARATOR));
-    let mut plain = None;
-    let mut other = db.prepare_cached("SELECT dir FROM download_tasks WHERE uid != ?1")?;
-    let mut rows = other.query([format!("{source}:{work}")])?;
+    let uid = format!("{source}:{work}");
+    let mut other;
+    let mut rows = if let Some(prefix) = parent.to_str().filter(|_| plain_siblings(parent)) {
+        let prefix = format!("{prefix}{}", std::path::MAIN_SEPARATOR);
+        other = db.prepare_cached(CANDIDATES)?;
+        other.query(params![uid, prefix, real.to_str().ok_or(Error::Invalid)?])?
+    } else {
+        other = db.prepare_cached("SELECT dir FROM download_tasks WHERE uid != ?1")?;
+        other.query([uid])?
+    };
     while let Some(row) = rows.next()? {
-        // Compare borrowed SQLite text before allocating or touching the filesystem.
-        // Never skip equal, nested, noncanonical or legacy paths.
         let raw = row.get_ref(0)?.as_str().map_err(|_| Error::Invalid)?;
-        if let Some(name) = prefix.as_ref().and_then(|p| raw.strip_prefix(p.as_str())) {
-            if name != work_dir
-                && sibling_hash(name)
-                && *plain.get_or_insert_with(|| plain_siblings(parent))
-            {
-                continue;
-            }
-        }
         let path = Path::new(raw);
-        if dir.starts_with(path) || path.starts_with(dir) {
+        if dir.starts_with(path)
+            || path.starts_with(dir)
+            || real.starts_with(path)
+            || path.starts_with(&real)
+        {
             return Err(Error::Invalid);
         }
         if let Ok(path) = path.canonicalize() {
@@ -95,6 +121,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn indexed_lookup_preserves_legacy_and_conflicting_paths() {
+        let db = Connection::open_in_memory().unwrap();
+        db.execute_batch("CREATE TABLE download_tasks(uid TEXT PRIMARY KEY, dir TEXT NOT NULL)")
+            .unwrap();
+        let prefix = "/downloads/site/";
+        let target = format!("{prefix}{}", hash("a"));
+        let paths = [
+            target.clone(),
+            format!("{prefix}{}", hash("b")),
+            format!("{prefix}{}", hash("b").to_uppercase()),
+            format!("{prefix}{}", "z".repeat(64)),
+            format!("{target}/child"),
+            format!("{prefix}{}\0", hash("c")),
+            format!("/other/{}", hash("a")),
+        ];
+        for (i, path) in paths.iter().enumerate() {
+            db.execute(
+                "INSERT INTO download_tasks VALUES (?1,?2)",
+                params![i.to_string(), path],
+            )
+            .unwrap();
+        }
+        ensure_directory_index(&db).unwrap();
+        let mut stmt = db.prepare(CANDIDATES).unwrap();
+        let actual = stmt
+            .query_map(params!["new", prefix, target], |r| r.get::<_, String>(0))
+            .unwrap()
+            .collect::<rusqlite::Result<HashSet<_>>>()
+            .unwrap();
+        let mut expected = HashSet::from(paths);
+        expected.remove(&format!("{prefix}{}", hash("b")));
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
     fn siblings_do_not_hide_conflicts() {
         let root = tempfile::tempdir().unwrap();
         let base = root.path().canonicalize().unwrap();
@@ -104,6 +165,7 @@ mod tests {
         let db = Connection::open_in_memory().unwrap();
         db.execute_batch("CREATE TABLE download_tasks(uid TEXT PRIMARY KEY, dir TEXT NOT NULL)")
             .unwrap();
+        ensure_directory_index(&db).unwrap();
         let check = || owned_directory(&db, "site", "work", &dir);
         let set_other = |path: &Path| {
             db.execute(
@@ -114,6 +176,9 @@ mod tests {
         };
         set_other(&sibling);
         assert_eq!(check().unwrap(), dir);
+        set_other(&dir);
+        assert!(matches!(check(), Err(Error::Invalid)));
+        set_other(&sibling);
         fs::create_dir_all(&dir).unwrap();
         fs::create_dir(&sibling).unwrap();
         assert_eq!(check().unwrap(), dir);

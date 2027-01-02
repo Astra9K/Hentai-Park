@@ -2,16 +2,14 @@
 
 ### 改进
 
-- Android 和 Windows 的共享下载核心减少了批量入队时重复访问文件系统的次数，保留下载目录冲突检查。
-- Windows 整站下载使用索引查重，减少重复扫描时的等待和临时内存分配。
-- 修复 Windows 并发入队时出现重复任务，以及取消或写入失败后列表仍显示未保存任务的问题。
+- 共享下载核心新增目录索引，加快大批量任务入队，同时保留目录归属、路径重叠和链接检查。
+- 首次添加任务时会自动为已有下载记录建立索引，无需手动迁移。索引会占用少量额外存储空间。
 - Windows x64 安装程序未签名。
 
 ## English
 
 ### Improvements
 
-- The shared download engine reduces filesystem calls during bulk enqueueing while retaining directory conflict checks.
-- Windows uses an index to check for existing chapters during site-wide scans, reducing latency and temporary allocations.
-- Fixed duplicate Windows tasks during concurrent submissions and unsaved tasks remaining visible after cancellation or a failed write.
+- The shared download engine now indexes directories to speed up large queues while retaining ownership, path overlap and link checks.
+- Adding a task automatically indexes existing download records. No manual migration is required. The index uses some additional storage.
 - The Windows x64 installer is unsigned.

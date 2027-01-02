@@ -151,6 +151,8 @@ pub fn enqueue_chapters(
         data["videoQuality"] = choice["quality"].clone();
         data["videoSelection"] = choice.clone();
     }
+    // Install lazily in the enqueue transaction, including existing libraries.
+    ownership::ensure_directory_index(db)?;
     let owned = owned_directory(db, source, work, &dir)?;
     if data["status"] != 1 {
         data["status"] = 0.into();
