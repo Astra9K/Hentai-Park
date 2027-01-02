@@ -52,6 +52,22 @@ public sealed partial class DownloadCoordinator
     private readonly ParkDatabase _db;
     private readonly Lock _lock = new();
     private readonly List<DownloadTaskItem> _tasks = [];
+    private readonly Dictionary<string, DownloadTaskItem> _byUid = new(StringComparer.Ordinal);
+    private readonly SemaphoreSlim _enqueueGate = new(1, 1);
+
+    public bool HasComicChapter(WorkItem work, string chapterId)
+    {
+        lock (_lock) return _byUid.ContainsKey($"{work.Source}:{work.Id}:{chapterId}");
+    }
+
+    // Called under _lock. Keep display order and the lookup index in sync.
+    private DownloadTaskItem TrackTask(DownloadTaskItem task)
+    {
+        if (!_byUid.TryAdd(task.Uid, task)) return _byUid[task.Uid];
+        _tasks.Insert(0, task);
+        return task;
+    }
+
     private readonly Dictionary<string, string> _invalid = new(StringComparer.Ordinal);
     private IReadOnlyList<StoredMovie> _movies = [];
     public sealed record StoredMovie(WorkItem Work, DownloadStatus Status, IReadOnlyList<ChapterInfo> Available, ChapterInfo? Next, long? PendingDeletion = null);
@@ -186,6 +202,8 @@ public sealed partial class DownloadCoordinator
             _movies = movies.Select(m => m.Status == DownloadStatus.Running ? m with { Status = DownloadStatus.Queued } : m).ToArray();
             _tasks.Clear();
             _tasks.AddRange(loaded);
+            _byUid.Clear();
+            foreach (var task in loaded) _byUid.Add(task.Uid, task);
             _invalid.Clear();
             foreach (var entry in invalid) _invalid.Add(entry.Key, entry.Value);
         }
@@ -234,7 +252,7 @@ public sealed partial class DownloadCoordinator
             lock (_lock)
             {
                 _invalid.Remove(uid);
-                if (restored is not null) _tasks.Insert(0, restored);
+                if (restored is not null) TrackTask(restored);
             }
             TasksChanged?.Invoke();
             if (restored?.Status == DownloadStatus.Cancelling &&
@@ -283,7 +301,7 @@ public sealed partial class DownloadCoordinator
         lock (_lock)
         {
             foreach (var task in added)
-                if (_tasks.All(other => other.Uid != task.Uid)) _tasks.Insert(0, task);
+                TrackTask(task);
         }
         TasksChanged?.Invoke();
         PumpQueue();
@@ -292,43 +310,41 @@ public sealed partial class DownloadCoordinator
     public async Task<DownloadTaskItem> EnqueueAsync(WorkItem work, string chapterId, string chapterTitle, CancellationToken ct = default)
     {
         var uid = $"{work.Source}:{work.Id}:{chapterId}";
-        DownloadTaskItem? existing;
-        lock (_lock)
+        DownloadTaskItem item;
+        // SQLite serializes writes. Keep the lookup and publication in the same
+        // order without holding the synchronous collection lock across I/O.
+        await _enqueueGate.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            if (_invalid.ContainsKey(uid)) throw new InvalidDataException();
-            existing = _tasks.FirstOrDefault(t => t.Uid == uid);
-            if (existing is not null)
+            DownloadTaskItem? existing;
+            lock (_lock)
             {
-                if (existing.Status is DownloadStatus.Paused or DownloadStatus.Failed)
+                if (_invalid.ContainsKey(uid)) throw new InvalidDataException();
+                existing = _byUid.GetValueOrDefault(uid);
+                if (existing is not null && existing.Status is not (DownloadStatus.Paused or DownloadStatus.Failed))
+                    return existing;
+            }
+
+            item = existing ?? new DownloadTaskItem
+            {
+                Uid = uid,
+                Work = work,
+                ChapterId = chapterId,
+                ChapterTitle = chapterTitle,
+                DirectoryPath = OwnedDirectory(work.Source, uid),
+            };
+            await PersistTaskAsync(item, ct, DownloadStatus.Queued).ConfigureAwait(false);
+            lock (_lock)
+            {
+                if (existing is null) item = TrackTask(item);
+                else if (item.Status is DownloadStatus.Paused or DownloadStatus.Failed)
                 {
-                    existing.Status = DownloadStatus.Queued;
-                    existing.ErrorMessage = null;
+                    item.Status = DownloadStatus.Queued;
+                    item.ErrorMessage = null;
                 }
             }
         }
-
-        if (existing is not null)
-        {
-            await PersistTaskAsync(existing, ct).ConfigureAwait(false);
-            TasksChanged?.Invoke();
-            PumpQueue();
-            return existing;
-        }
-
-        var item = new DownloadTaskItem
-        {
-            Uid = uid,
-            Work = work,
-            ChapterId = chapterId,
-            ChapterTitle = chapterTitle,
-            DirectoryPath = OwnedDirectory(work.Source, uid),
-        };
-
-        lock (_lock)
-        {
-            _tasks.Insert(0, item);
-        }
-        await PersistTaskAsync(item, ct).ConfigureAwait(false);
+        finally { _enqueueGate.Release(); }
         TasksChanged?.Invoke();
         PumpQueue();
         return item;
@@ -345,7 +361,7 @@ public sealed partial class DownloadCoordinator
         DownloadTaskItem? target;
         lock (_lock)
         {
-            target = _tasks.FirstOrDefault(t => t.Uid == uid);
+            target = _byUid.GetValueOrDefault(uid);
             if (target is null) return;
             if (target.Status == DownloadStatus.Queued)
             {
@@ -366,7 +382,7 @@ public sealed partial class DownloadCoordinator
         DownloadTaskItem? target;
         lock (_lock)
         {
-            target = _tasks.FirstOrDefault(t => t.Uid == uid);
+            target = _byUid.GetValueOrDefault(uid);
             if (target is null || target.Status is not (DownloadStatus.Paused or DownloadStatus.Failed)) return;
             target.Status = DownloadStatus.Queued;
             target.ErrorMessage = null;
@@ -415,7 +431,7 @@ public sealed partial class DownloadCoordinator
         Task settled;
         lock (_lock)
         {
-            target = _tasks.FirstOrDefault(t => t.Uid == uid);
+            target = _byUid.GetValueOrDefault(uid);
             if (target is null || (expected is not null &&
                 (!ReferenceEquals(target, expected) || target.Status != DownloadStatus.Completed))) return false;
             target.Status = DownloadStatus.Cancelling;
@@ -451,7 +467,7 @@ public sealed partial class DownloadCoordinator
 
         lock (_lock)
         {
-            _tasks.Remove(target);
+            if (_tasks.Remove(target)) _byUid.Remove(target.Uid);
         }
         TasksChanged?.Invoke();
         return true;
@@ -609,11 +625,11 @@ public sealed partial class DownloadCoordinator
 
     public void NotifyProgress(DownloadTaskItem task) => ProgressChanged?.Invoke(task.Uid);
 
-    private Task PersistTaskAsync(DownloadTaskItem item, CancellationToken ct = default)
+    private Task PersistTaskAsync(DownloadTaskItem item, CancellationToken ct = default, DownloadStatus? statusOverride = null)
     {
         var payload = JsonSerializer.Serialize(new
         {
-            status = item.Status.ToString(),
+            status = (statusOverride ?? item.Status).ToString(),
             work = item.Work.RawJson,
             chapterId = item.ChapterId,
             chapterTitle = item.ChapterTitle,

@@ -172,12 +172,12 @@ internal sealed class SiteDownload(SourceManifest site, CancellationToken token,
         if (work.Source != site.Key || work.Id != row.Id || Excluded(work)) return false;
         if (work.MediaKind == "comic")
         {
-            var known = app.Downloads.Snapshot().Where(t => t.Work.Uid == work.Uid).Select(t => t.ChapterId).ToHashSet();
+            var seenChapters = new HashSet<string>(StringComparer.Ordinal);
             var added = false;
             foreach (var ch in detail.EffectiveChapters)
             {
                 token.ThrowIfCancellationRequested();
-                if (!known.Add(ch.Id)) continue;
+                if (!seenChapters.Add(ch.Id) || app.Downloads.HasComicChapter(work, ch.Id)) continue;
                 await app.Downloads.EnqueueAsync(work, ch.Id, ch.Title, token);
                 added = true;
             }

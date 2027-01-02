@@ -18,7 +18,7 @@
 
 ## 本分支特色 · Android / Windows
 
-[Astra9K · v0.20.7 · Android arm64 APK / Windows x64 EXE](https://github.com/Astra9K/Hentai-Park/releases/latest) · [上游專案 · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+[Astra9K · v0.20.8 · Android arm64 APK / Windows x64 EXE](https://github.com/Astra9K/Hentai-Park/releases/latest) · [上游專案 · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
 
 自選站點混合播放，首次選擇後直接直向播放。可設定進入時靜音、預載 0–5 部影片、手勢操作與睡眠定時。
 
