@@ -15,6 +15,7 @@ internal object DownloadChanges {
     var revision by mutableIntStateOf(0)
         private set
     val overall = MutableStateFlow<TransferRate?>(null)
+    val retrying = MutableStateFlow<Map<DownloadKey, Long>>(emptyMap())
     val rates = MutableStateFlow<Map<DownloadKey, TransferRate>>(emptyMap())
     val updates = MutableStateFlow<QueueBatch?>(null)
 

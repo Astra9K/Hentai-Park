@@ -129,6 +129,7 @@ impl DownloadSlot {
 
 pub struct DownloadPlan {
     pub retry_chapter: Option<String>,
+    pub retry_count: u32,
     created_at: i64,
     pub directory: PathBuf,
     pub media: String,
@@ -191,15 +192,23 @@ pub fn plan(db: &Connection, source: &str, work: &str) -> Result<DownloadPlan> {
                 .as_str()
                 .is_some_and(|id| completed.contains(id))
         })
-        .map(|c| {
+        .map(|c| -> Result<(String, String)> {
             Ok((
                 c["id"].as_str().ok_or(Error::Invalid)?.to_owned(),
                 c["title"].as_str().ok_or(Error::Invalid)?.to_owned(),
             ))
         })
-        .collect::<Result<_>>()?;
+        .collect::<Result<Vec<_>>>()?;
+    let mut chapters = chapters;
+    if let Some(target) = task["retryChapter"].as_str() {
+        if let Some(pos) = chapters.iter().position(|(id, _)| id == target) {
+            let first = chapters.remove(pos);
+            chapters.insert(0, first);
+        }
+    }
     Ok(DownloadPlan {
         retry_chapter: task["retryChapter"].as_str().map(str::to_owned),
+        retry_count: task["retryCount"].as_u64().unwrap_or(0).min(10) as u32,
         created_at,
         directory,
         media: task["media"].as_str().ok_or(Error::Invalid)?.into(),
@@ -274,9 +283,11 @@ fn write_queue_status(
     t: &mut Value,
     resume: bool,
 ) -> Result<()> {
-    t.as_object_mut()
-        .ok_or(Error::Invalid)?
-        .remove("retryChapter");
+    for field in ["retryChapter", "retryCount"] {
+        t.as_object_mut()
+            .ok_or(Error::Invalid)?
+            .remove(field);
+    }
     t["status"] = Value::from(if resume { 0 } else { 2 });
     t["error"] = Value::Null;
     reconcile(t)?;
@@ -315,27 +326,32 @@ pub fn change_queue_batch(
     tx.commit()?;
     Ok(changed)
 }
-/// Reserve one automatic retry for this work. Never revive an obsolete plan.
+/// Defer a chapter that failed with a transient error. Never revives a paused,
+/// deleted or superseded task.
 pub fn defer_retry(
     db: &mut Connection,
     source: &str,
     work: &str,
     chapter: &str,
+    retry_count: u32,
     plan: &DownloadPlan,
-) -> Result<()> {
+) -> Result<bool> {
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
     let uid = format!("{source}:{work}");
     let (_, mut t, created_at) = task_version(&tx, &uid, source, work)?;
-    if plan.pending(&t, created_at, chapter) && t["retryChapter"].is_null() {
+    let current = plan.pending(&t, created_at, chapter) && t["deletingChapters"].is_null();
+    if current {
         t["retryChapter"] = Value::from(chapter);
+        t["retryCount"] = Value::from(retry_count);
         t["status"] = Value::from(0);
+        t.as_object_mut().ok_or(Error::Invalid)?.remove("transfer");
         tx.execute(
             "UPDATE download_tasks SET json=? WHERE uid=?",
             params![t.to_string(), uid],
         )?;
     }
     tx.commit()?;
-    Ok(())
+    Ok(current)
 }
 
 pub fn record_failure(
@@ -359,6 +375,44 @@ pub fn record_failure(
     }
     tx.commit()?;
     Ok(current)
+}
+
+/// Flush coalesced live counters in one write transaction.
+/// Stale, paused, deleted, completed or superseded rows are ignored.
+pub fn record_progress_batch(
+    db: &mut Connection,
+    entries: &[(String, String, String, u64, u64, u64)],
+) -> Result<usize> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let mut written = 0;
+    for (source, work, chapter, done, total, bytes) in entries {
+        let uid = format!("{source}:{work}");
+        let Ok((_, mut row, _)) = task_version(&tx, &uid, source, work) else {
+            continue;
+        };
+        if !matches!(row["status"].as_i64(), Some(0 | 1)) || !row["deletingChapters"].is_null() {
+            continue;
+        }
+        let known = row["chapters"]
+            .as_array()
+            .is_some_and(|cs| cs.iter().any(|c| c["id"] == chapter.as_str()));
+        let done_already = row["completed"]
+            .as_array()
+            .is_some_and(|cs| cs.iter().any(|c| c == chapter.as_str()));
+        if !known || done_already {
+            continue;
+        }
+        row["transfer"] = serde_json::json!({
+            "chapter": chapter, "done": done, "total": total, "bytes": bytes
+        });
+        tx.execute(
+            "UPDATE download_tasks SET json=? WHERE uid=?",
+            params![row.to_string(), uid],
+        )?;
+        written += 1;
+    }
+    tx.commit()?;
+    Ok(written)
 }
 
 /// 传输中的计数独立于已落盘的章节，重试时按实际复用的文件重新计算。
@@ -429,10 +483,10 @@ pub fn finish_chapter(
     t.as_object_mut().ok_or(Error::Invalid)?.remove("transfer");
     t["error"] = Value::Null;
     let finished = reconcile(&mut t)?;
-    if finished {
+    for field in ["retryChapter", "retryCount"] {
         t.as_object_mut()
             .ok_or(Error::Invalid)?
-            .remove("retryChapter");
+            .remove(field);
     }
     tx.execute(
         "UPDATE download_tasks SET json=? WHERE uid=?",
@@ -466,18 +520,18 @@ mod replan_tests {
         .unwrap();
         tx.commit().unwrap();
         let first = plan(&db, "test", "1").unwrap();
-        defer_retry(&mut db, "test", "1", "a", &first).unwrap();
+        defer_retry(&mut db, "test", "1", "a", 1, &first).unwrap();
         drop(db);
         let mut db = crate::desktop::open(&path).unwrap();
         let retry = plan(&db, "test", "1").unwrap();
         assert_eq!(retry.retry_chapter.as_deref(), Some("a"));
         change_status(&mut db, "test", "1", false).unwrap();
-        defer_retry(&mut db, "test", "1", "a", &first).unwrap();
+        defer_retry(&mut db, "test", "1", "a", 1, &first).unwrap();
         assert!(matches!(plan(&db, "test", "1"), Err(Error::Unavailable)));
         change_status(&mut db, "test", "1", true).unwrap();
         let resumed = plan(&db, "test", "1").unwrap();
         assert!(resumed.retry_chapter.is_none());
-        defer_retry(&mut db, "test", "1", "a", &resumed).unwrap();
+        defer_retry(&mut db, "test", "1", "a", 1, &resumed).unwrap();
         assert!(finish_chapter(&mut db, "test", "1", "a", 42, None, &resumed).unwrap());
         assert!(task(&db, "test:1", "test", "1").unwrap().1["retryChapter"].is_null());
     }
@@ -541,5 +595,39 @@ mod replan_tests {
         // Pausing turns plan() into Unavailable instead of a storage error.
         change_status(&mut db, "wnacg", "w1", false).unwrap();
         assert!(matches!(plan(&db, "wnacg", "w1"), Err(Error::Unavailable)));
+    }
+
+    #[test]
+    fn retry_chapter_runs_first_and_batch_progress_ignores_stale_rows() {
+        let temp = tempfile::tempdir().unwrap();
+        let mut db = crate::desktop::open(&temp.path().join("p.db")).unwrap();
+        let tx = db.transaction().unwrap();
+        enqueue_chapters(
+            &tx,
+            "test",
+            &json!({"id":"w","title":"w"}),
+            &[json!({"id":"c1","title":"1"}), json!({"id":"c2","title":"2"})],
+            &temp.path().join("downloads"),
+            "comic",
+            None,
+            10,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        let first_plan = plan(&db, "test", "w").unwrap();
+        assert_eq!(first_plan.chapters[0].0, "c1");
+        assert!(defer_retry(&mut db, "test", "w", "c2", 1, &first_plan).unwrap());
+        let next = plan(&db, "test", "w").unwrap();
+        assert_eq!(next.chapters[0].0, "c2");
+        assert_eq!(next.retry_count, 1);
+
+        let rows = vec![
+            ("test".to_string(), "w".to_string(), "c2".to_string(), 3, 10, 4096),
+            ("test".to_string(), "w".to_string(), "missing".to_string(), 1, 1, 10),
+        ];
+        assert_eq!(record_progress_batch(&mut db, &rows).unwrap(), 1);
+        change_status(&mut db, "test", "w", false).unwrap();
+        assert_eq!(record_progress_batch(&mut db, &rows).unwrap(), 0);
+        assert!(!defer_retry(&mut db, "test", "w", "c2", 2, &next).unwrap());
     }
 }

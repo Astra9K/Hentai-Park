@@ -31,6 +31,7 @@ pub use game_resources::{
 };
 mod album;
 mod downloads;
+pub(crate) use downloads::live_transfer;
 pub use album::{PostImage, PostVideo};
 pub use downloads::DownloadBook;
 mod comic;
@@ -241,6 +242,8 @@ impl From<park_media::Error> for SourceFailure {
             park_media::Error::ConfirmationRequired => Self::ConfirmationRequired,
             park_media::Error::Storage => Self::Storage,
             park_media::Error::Limit => Self::Limit,
+            park_media::Error::NotFound => Self::NotFound,
+            park_media::Error::Timeout => Self::Timeout,
             _ => Self::Unavailable,
         }
     }

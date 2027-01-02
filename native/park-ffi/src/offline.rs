@@ -657,6 +657,28 @@ impl ProgressStore {
         } else {
             task.status
         };
+        if status == 1 {
+            if let Some((chapter, done, total, bytes)) =
+                crate::source_service::live_transfer(&self.root, &source, &work)
+            {
+                if task.chapters.iter().any(|c| c.id == chapter) && !task.completed.contains(&chapter)
+                {
+                    return Ok(DownloadRowInfo {
+                        transfer_active: true,
+                        status,
+                        chapters: task.chapters,
+                        completed: task.completed,
+                        done,
+                        total,
+                        bytes: record["bytes"].as_u64().unwrap_or(0).saturating_add(bytes),
+                        error: record["error"].as_str().map(str::to_owned),
+                        video_quality: record["videoQuality"]
+                            .as_u64()
+                            .and_then(|q| u32::try_from(q).ok()),
+                    });
+                }
+            }
+        }
         let transfer = &record["transfer"];
         let active = task.active_transfer();
         let counters = if active { transfer } else { &record };

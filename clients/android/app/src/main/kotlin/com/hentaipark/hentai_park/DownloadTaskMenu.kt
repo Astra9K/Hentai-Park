@@ -125,13 +125,21 @@ internal fun DownloadTaskStatus(row: LibraryWork, info: DownloadRowInfo?, online
     }
     val bytes = info?.bytes?.takeIf { it > 0uL }?.let { Formatter.formatShortFileSize(context,it.toLong()) }
     val state = info?.status ?: row.downloadStatus
+    val retrySeconds = if (state == 0) {
+        val retrying by DownloadChanges.retrying.collectAsState()
+        retrying[DownloadKey(row.source, row.workId)]
+    } else null
     val rate = if (state == 1) {
         val rates by DownloadChanges.rates.collectAsState()
         rates[DownloadKey(row.source, row.workId)]?.display(context)
     } else null
     val details = listOfNotNull(progress, bytes, rate).joinToString(" · ")
     val status = when (state) {
-        0 -> listOfNotNull(prefs.tr(if (!online && prefs.downloadWifiOnly) "等待 Wi-Fi" else "等待中"), bytes).joinToString(" · ")
+        0 -> listOfNotNull(prefs.tr(when {
+            retrySeconds != null -> "{value0} 秒后重试"
+            !online && prefs.downloadWifiOnly -> "等待 Wi-Fi"
+            else -> "等待中"
+        }, if (retrySeconds != null) mapOf("value0" to retrySeconds.toString()) else emptyMap()), bytes).joinToString(" · ")
         1 -> details.ifEmpty { prefs.tr("准备中…") }
         2 -> prefs.tr("已暂停 {value0}",mapOf("value0" to details)).trimEnd()
         3 -> prefs.tr(if(row.source=="local") "本地导入{value0}" else "已完成{value0}",mapOf("value0" to bytes?.let { " · $it" }.orEmpty()))

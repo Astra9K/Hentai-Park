@@ -2,7 +2,6 @@ package com.hentaipark.hentai_park
 
 import kotlin.math.ceil
 
-/** Confined to the service main thread. Never cancel active work to lower a limit. */
 internal class SiteWindow {
     private var ceiling = 2
     private var successes = 0
@@ -17,70 +16,126 @@ internal class SiteWindow {
         restrictedUntil = now + 10_000
     }
 
-    fun success(now: Long) {
-        if (now >= restrictedUntil && ++successes >= 3) {
+    fun success(now: Long, configured: Int = 8) {
+        val maxCeiling = configured.coerceAtLeast(1)
+        if (maxCeiling < ceiling) ceiling = maxCeiling
+        if (now >= restrictedUntil && ceiling < maxCeiling && ++successes >= 3) {
             successes = 0
-            ceiling = minOf(8, ceiling + 1)
+            ceiling = minOf(maxCeiling, ceiling + 1)
         }
     }
+}
+
+internal fun retryDelayMillis(attempt: Int, jitter: Long): Long {
+    val base = if (attempt <= 1) 5_000L else 20_000L
+    val spread = if (attempt <= 1) 2_000L else 5_000L
+    return base + jitter.coerceIn(0L, spread)
 }
 
 internal data class TransferRate(val bytesPerSecond: Long, val etaSeconds: Long?)
 
-// Use monotonic time and only count newly reported bytes. A page or chapter
-// counter is not a byte count, so estimate its remaining time independently.
-internal class TransferMeter {
-    private data class Point(val time: Long, val bytes: Long, val done: Long, val total: Long)
-    private val samples = ArrayDeque<Point>()
+internal class RateWindow(private val windowMs: Long = 8_000L) {
+    private val points = ArrayDeque<Pair<Long, Long>>()
+    private var stableRate = false
 
-    fun sample(now: Long, bytes: Long, done: Long, total: Long): TransferRate? {
-        val last = samples.lastOrNull()
-        if (last != null && (now <= last.time || now - last.time > 6000 || bytes < last.bytes ||
-                done < last.done || total != last.total)) samples.clear()
-        samples.addLast(Point(now, bytes, done, total))
-        while (samples.size > 1 && now - samples.first().time > 6000) samples.removeFirst()
-        val first = samples.first()
-        val elapsed = now - first.time
-        if (elapsed < 500) return null
-        val speed = ((bytes - first.bytes).toDouble() * 1000 / elapsed).toLong()
-        return TransferRate(speed, remainingSeconds(total - done))
+    fun rate(now: Long, bytes: Long): Long? {
+        val last = points.lastOrNull()
+        if (last != null && (now <= last.first || now - last.first > windowMs + 2_000 || bytes < last.second)) {
+            points.clear()
+            stableRate = false
+        }
+        points.addLast(now to bytes)
+        while (points.size > 2 && now - points.first().first > windowMs) points.removeFirst()
+        val first = points.first()
+        val elapsed = now - first.first
+        if (elapsed < 1_500 || bytes <= first.second) {
+            stableRate = false
+            return null
+        }
+        val speed = ((bytes - first.second).toDouble() * 1000.0 / elapsed).toLong()
+        val mid = points.getOrNull(points.size / 2)
+        stableRate = if (mid != null && mid.first > first.first && now > mid.first && points.size >= 3) {
+            val r1 = (mid.second - first.second).toDouble() * 1000.0 / (mid.first - first.first)
+            val r2 = (bytes - mid.second).toDouble() * 1000.0 / (now - mid.first)
+            val hi = maxOf(r1, r2)
+            val lo = minOf(r1, r2)
+            hi > 0 && lo / hi >= 0.4 && hi / maxOf(lo, 1.0) <= 3.0
+        } else {
+            false
+        }
+        return speed
     }
 
-    fun remainingSeconds(remaining: Long): Long? {
-        val first = samples.firstOrNull() ?: return null
-        val last = samples.last()
-        if (remaining <= 0 || last.done <= first.done || last.bytes <= first.bytes) return null
-        return ceil(remaining.toDouble() / (last.done - first.done) * (last.time - first.time) / 1000).toLong()
+    fun stable(): Boolean = stableRate
+}
+
+internal class TransferMeter {
+    private val window = RateWindow()
+    private var firstDone: Long? = null
+    private var firstAt: Long = 0
+    private var lastTotal: Long = -1
+
+    fun sample(now: Long, bytes: Long, done: Long, total: Long): TransferRate? {
+        if (total != lastTotal || done < (firstDone ?: done)) {
+            firstDone = null
+            lastTotal = total
+        }
+        val speed = window.rate(now, bytes)
+        if (speed == null) {
+            firstDone = done
+            firstAt = now
+            return null
+        }
+        if (firstDone == null) {
+            firstDone = done
+            firstAt = now
+        }
+        val fd = firstDone ?: done
+        val elapsedSec = (now - firstAt) / 1000.0
+        val unitsPerSec = if (elapsedSec >= 1.5 && done > fd) (done - fd) / elapsedSec else 0.0
+        val eta = if (window.stable() && total > done && unitsPerSec > 0)
+            ceil((total - done) / unitsPerSec).toLong().coerceAtLeast(1) else null
+        return TransferRate(speed, eta)
     }
 }
 
-// Include short transfers that finish between two notification ticks.
 internal class QueueMeter<K> {
     private val active = mutableMapOf<K, Long>()
+    private val window = RateWindow()
     private var bytes = 0L
-    private var completed = 0L
-    private val samples = TransferMeter()
+    private var firstDoneAt: Long? = null
+    private var completedUnits = 0L
 
-    fun start(key: K, initial: Long) { active[key] = initial }
+    fun start(key: K, initial: Long, now: Long) {
+        if (active.put(key, initial) == null && active.isEmpty()) {
+            firstDoneAt = now
+            completedUnits = 0L
+        }
+    }
+
     fun update(key: K, value: Long) {
-        val previous = active[key] ?: return
-        if (value > previous) {
-            bytes += value - previous
+        val prev = active[key] ?: return
+        if (value > prev) {
+            bytes += value - prev
             active[key] = value
         }
     }
+
     fun finish(key: K, value: Long?) {
-        if (value != null && key in active) {
-            update(key, value)
-            completed++
-        }
+        if (key !in active) return
+        if (value != null) update(key, value)
         active.remove(key)
+        completedUnits++
     }
-    fun sample(now: Long, remaining: Int): TransferRate? {
-        // The catalog can grow during a scan. Keep the speed window independent
-        // of the changing queue length and estimate from actual completions.
-        val rate = samples.sample(now, bytes, completed, 0L) ?: return null
-        val eta = samples.remainingSeconds(remaining.toLong())
-        return TransferRate(rate.bytesPerSecond, eta)
+
+    fun sample(now: Long, remainingWorks: Int): TransferRate? {
+        if (remainingWorks <= 0 || bytes <= 0) return null
+        val speed = window.rate(now, bytes) ?: return null
+        val started = firstDoneAt ?: now
+        val elapsedSec = (now - started) / 1000.0
+        val perSec = if (elapsedSec >= 2.0 && completedUnits > 0) completedUnits / elapsedSec else 0.0
+        val eta = if (window.stable() && perSec > 0)
+            ceil(remainingWorks / perSec).toLong().coerceAtLeast(1) else null
+        return TransferRate(speed, eta)
     }
 }

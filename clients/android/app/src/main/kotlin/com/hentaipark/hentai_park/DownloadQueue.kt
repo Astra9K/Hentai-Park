@@ -48,7 +48,8 @@ internal data class DownloadKey(val source: String, val work: String, val editio
 }
 internal data class QueuePlan(
     val keys: Set<DownloadKey>, val wifiOnly: Boolean,
-    val sites: UInt, val works: UInt, val pages: UInt, val title: String, val notice: String
+    val sites: UInt, val works: UInt, val pages: UInt, val title: String, val notice: String,
+    val statuses: Map<DownloadKey, Int?> = emptyMap(),
 )
 
 private fun ConnectivityManager.allowed(wifiOnly: Boolean): Boolean {
@@ -91,11 +92,15 @@ internal fun DownloadQueue(prefs: ReaderPreferences, catalog: List<LibraryWork>?
     val keys = remember(workKeys, games) {
         if (games.isEmpty()) workKeys else workKeys + games.asSequence().filter { it.isActiveDownload() }.map { it.gameKey() }
     }
-    val plan = remember(keys, wifiOnly, prefs, prefs.downloadSites, prefs.downloadWorks, prefs.downloadPages) {
-        QueuePlan(keys, wifiOnly, prefs.downloadSites, prefs.downloadWorks, prefs.downloadPages,
-            prefs.tr("下载、录制与翻译"), prefs.tr("任务进行中，切到后台后继续"))
+    val queueSignal = DownloadChanges.revision
+    val queueStatuses = remember(catalog, queueSignal) {
+        catalog.orEmpty().associate { DownloadKey(it.source, it.workId) to it.downloadStatus }
     }
-    LaunchedEffect(plan, online, stage) {
+    val plan = remember(keys, wifiOnly, prefs, prefs.downloadSites, prefs.downloadWorks, prefs.downloadPages, queueStatuses) {
+        QueuePlan(keys, wifiOnly, prefs.downloadSites, prefs.downloadWorks, prefs.downloadPages,
+            prefs.tr("下载、录制与翻译"), prefs.tr("任务进行中，切到后台后继续"), queueStatuses)
+    }
+    LaunchedEffect(plan, online, stage, queueSignal, queueStatuses) {
         if (!notificationPermissionAsked && plan.keys.isNotEmpty() && stage.isAtLeast(Lifecycle.State.STARTED) && Build.VERSION.SDK_INT >= 33 &&
             context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             notificationPermissionAsked = true
@@ -114,9 +119,12 @@ class DownloadService : Service() {
     private val jobs = mutableMapOf<DownloadKey, Job>()
     private val finished = mutableSetOf<DownloadKey>()
     private val windows = mutableMapOf<String, SiteWindow>()
-    private val deferred = mutableMapOf<DownloadKey, Job>()
+    private class DeferredRetry(val dueAt: Long, val job: Job)
+    private val deferred = mutableMapOf<DownloadKey, DeferredRetry>()
     private val throughput = QueueMeter<DownloadKey>()
     private val meters = mutableMapOf<DownloadKey, TransferMeter>()
+    private val retryAttempts = mutableMapOf<DownloadKey, Int>()
+    private var flushStore: uniffi.park_ffi.ProgressStore? = null
     private var wake: PowerManager.WakeLock? = null
     private var monitor: Job? = null
     private var notificationRefresh: Job? = null
@@ -149,7 +157,16 @@ class DownloadService : Service() {
         val previous = plan
         plan = next
         finished.retainAll(next.keys)
-        for (key in deferred.keys.toList()) if (key !in next.keys) deferred.remove(key)?.cancel()
+        // A key that changed status (e.g. failed -> resumed) must re-enter the scheduler.
+        for ((key, status) in next.statuses) {
+            if (status != null && status in 0..1 && previous?.statuses?.get(key) != status) finished.remove(key)
+        }
+        for ((key, item) in deferred) {
+            if (key !in next.keys) {
+                item.job.cancel()
+                deferred.remove(key)
+            }
+        }
         if (previous?.wifiOnly != next.wifiOnly) {
             monitor?.cancel()
             monitor = scope.launch { manager.connectivity(next.wifiOnly).collect { reconcile() } }
@@ -160,16 +177,29 @@ class DownloadService : Service() {
                     try {
                         withContext(Dispatchers.IO) {
                             openLibrary(this@DownloadService).use { store ->
+                                withContext(Dispatchers.Main) { flushStore = store }
                                 var previousGames: String? = null
                                 var games: List<org.json.JSONObject>? = null
                                 while (isActive) {
-                                    delay(1000)
-                                    val (keys, revision) = withContext(Dispatchers.Main) {
-                                        jobs.keys.toList() to DownloadChanges.revision
+                                    delay(500)
+                                    val now = SystemClock.elapsedRealtime()
+                                    data class TickSnapshot(val keys: List<DownloadKey>, val revision: Int, val retries: Map<DownloadKey, Long>, val expired: Boolean)
+                                    val tick = withContext(Dispatchers.Main) {
+                                        val due = deferred.filterValues { it.dueAt <= now }.keys
+                                        for (k in due) deferred.remove(k)?.job?.cancel()
+                                        val map = deferred.mapValues { (it.value.dueAt - now + 999) / 1000 }.filterValues { it > 0 }
+                                        TickSnapshot(jobs.keys.toList(), DownloadChanges.revision, map, due.isNotEmpty())
                                     }
+                                    val keys = tick.keys
+                                    val revision = tick.revision
+                                    val retryMap = tick.retries
+                                    val expired = tick.expired
+                                    withContext(Dispatchers.Main) { DownloadChanges.retrying.value = retryMap }
+                                    store.flushDownloadProgress()
+                                    if (expired) withContext(Dispatchers.Main) { reconcile() }
                                     if (keys.isEmpty()) {
                                         withContext(Dispatchers.Main) {
-                                            if (jobs.isEmpty()) DownloadChanges.overall.value = null
+                                            if (jobs.isEmpty() && deferred.isEmpty()) DownloadChanges.overall.value = null
                                         }
                                         continue
                                     }
@@ -191,8 +221,7 @@ class DownloadService : Service() {
                                     withContext(Dispatchers.Main) {
                                         if (keys == jobs.keys.toList() && revision == DownloadChanges.revision) {
                                             DownloadChanges.updates.value = batch
-                                            val now = SystemClock.elapsedRealtime()
-                                            DownloadChanges.rates.value = buildMap {
+                                            val rateMap = buildMap {
                                                 for ((key, task) in tasks) {
                                                     throughput.update(key, task.bytes.toLong())
                                                     val rate = meters.getOrPut(key) { TransferMeter() }.sample(
@@ -200,9 +229,10 @@ class DownloadService : Service() {
                                                     if (rate != null) put(key, rate)
                                                 }
                                             }
-                                            val remaining = (plan?.keys?.size ?: 0) - finished.size
+                                            DownloadChanges.rates.value = rateMap
+                                            val remaining = ((plan?.keys?.size ?: keys.size) - finished.size).coerceAtLeast(keys.size)
                                             val aggregate = if (tasks.isEmpty()) null else throughput.sample(now, remaining)
-                                            val single = DownloadChanges.rates.value.values.singleOrNull()
+                                            val single = rateMap.values.singleOrNull()
                                             DownloadChanges.overall.value = if (remaining == 1 && single?.etaSeconds != null)
                                                 single else aggregate
                                             refreshNotification(stats)
@@ -253,7 +283,10 @@ class DownloadService : Service() {
         val percent = if (stats.isEmpty() || stats.any { it.fraction == null }) null
             else (stats.map { it.fraction!! }.average() * 100).toInt().coerceIn(0, 100)
         val size = stats.sumOf { it.bytes }.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(this, it) }
-        val speed = DownloadChanges.overall.value?.display(this)
+        val speed = DownloadChanges.overall.value?.let {
+            val eta = it.etaSeconds?.let { sec -> android.text.format.DateUtils.formatElapsedTime(sec) }
+            Formatter.formatShortFileSize(this, it.bytesPerSecond) + "/s" + (eta?.let { s -> " · ≈ $s" } ?: "")
+        }
         val text = listOfNotNull(percent?.let { "$it%" }, speed, size, current.notice).joinToString(" · ")
         getSystemService(NotificationManager::class.java).notify(ID, notification(current.title, text, percent))
     }
@@ -262,6 +295,12 @@ class DownloadService : Service() {
         val next = plan ?: return
         val wanted = if (manager.allowed(next.wifiOnly)) next.keys else emptySet()
         jobs.filterKeys { it !in wanted }.values.forEach { it.cancel() }
+        for ((key, item) in deferred) {
+            if (key !in wanted) {
+                item.job.cancel()
+                deferred.remove(key)
+            }
+        }
         // 取消中的任务仍占用名额，直到 invokeOnCompletion 释放。按原队列次序填充空位。
         val active = jobs.keys.groupingBy { it.source }.eachCount().toMutableMap()
         val works = next.works.toInt().coerceAtLeast(1)
@@ -271,13 +310,17 @@ class DownloadService : Service() {
             !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
             caps.linkDownstreamBandwidthKbps in 1..2000
         val now = SystemClock.elapsedRealtime()
-        for (key in wanted) {
-            if (key in finished || key in jobs || key in deferred) continue
+        // Healthy items that have never failed go first; deferred retries wait
+        // for a free slot so a broken work cannot starve the rest of the queue.
+        val orderedWanted = wanted.sortedBy { retryAttempts[it] ?: 0 }
+        for (key in orderedWanted) {
+            if (key in finished || key in jobs) continue
             val window = windows.getOrPut(key.source) { SiteWindow() }
             val limit = window.limit(works, constrained, now)
             val count = active[key.source] ?: 0
             if (count >= limit || count == 0 && active.size >= sites) continue
             val worker = scope.launch(start = CoroutineStart.LAZY) {
+                var pausedOnly = false
                 try {
                     var retry = false
                     val grant = if (key.edition != null) GameQueueGrants.take(key) else null
@@ -292,7 +335,7 @@ class DownloadService : Service() {
                                     val initial = try { store.transferSummaries(targets).firstOrNull()?.bytes }
                                         catch (_: uniffi.park_ffi.StorageException) { null }
                                     if (initial != null) withContext(Dispatchers.Main) {
-                                        throughput.start(key, initial.toLong())
+                                        throughput.start(key, initial.toLong(), SystemClock.elapsedRealtime())
                                     }
                                     val completed = sourceCall(this@DownloadService) { service, request ->
                                         service.runDownload(store, key.source, key.work, next.sites, next.works,
@@ -303,31 +346,39 @@ class DownloadService : Service() {
                                     if (completed && row != null) withContext(Dispatchers.Main) {
                                         throughput.finish(key, row.bytes.toLong())
                                     }
+                                    if (flushStore != null) store.flushDownloadProgress()
                                     retry = !completed && row != null && !row.deleting && row.status in 0..1
+                                    pausedOnly = !completed && !retry
                                 }
                             }
                         }
                     }
                     if (retry) {
-                        window.slow(SystemClock.elapsedRealtime())
-                        deferred[key] = scope.launch {
-                            delay(2000)
+                        val now = SystemClock.elapsedRealtime()
+                        window.slow(now)
+                        val attempt = retryAttempts.getOrDefault(key, 0) + 1
+                        retryAttempts[key] = attempt
+                        val delayMs = retryDelayMillis(attempt, kotlin.random.Random.nextLong(0, if (attempt <= 1) 2001L else 5001L))
+                        val job = scope.launch {
+                            delay(delayMs)
                             deferred.remove(key)
+                            DownloadChanges.retrying.value = DownloadChanges.retrying.value - key
                             reconcile()
                         }
+                        deferred[key] = DeferredRetry(now + delayMs, job)
                         return@launch
                     }
-                    window.success(SystemClock.elapsedRealtime())
+                    retryAttempts.remove(key)
+                    window.success(SystemClock.elapsedRealtime(), works)
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
                     window.slow(SystemClock.elapsedRealtime())
-                    // The store owns the failure and its retry state. Never replay a stale
-                    // Activity plan here, even if there is no longer a UI to refresh it.
+                    return@launch
                 }
-                // Both terminal outcomes leave this generation. A later queue snapshot
-                // removes the key before an explicit resume can enqueue it again.
-                finished.add(key)
+                // Completed and failed works are filtered out by workKeys already;
+                // holding failed keys in `finished` blocks manual resume.
+                if (pausedOnly) finished.add(key)
             }
             if (jobs.isEmpty()) throughput.sample(now, wanted.size - finished.size)
             jobs[key] = worker
@@ -347,7 +398,7 @@ class DownloadService : Service() {
         if (jobs.isNotEmpty()) {
             idleTimeout?.cancel()
             idleTimeout = null
-        } else if (next.keys.any { it !in finished }) {
+        } else if (next.keys.any { it !in finished } || deferred.isNotEmpty()) {
             // 短时断网时保留网络监听；长时间离线则释放前台服务和唤醒锁。
             if (idleTimeout == null) idleTimeout = scope.launch {
                 delay(60_000)
@@ -368,6 +419,7 @@ class DownloadService : Service() {
         notificationRefresh = null
         DownloadChanges.rates.value = emptyMap()
         DownloadChanges.overall.value = null
+        DownloadChanges.retrying.value = emptyMap()
         wake?.let { if (it.isHeld) it.release() }
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

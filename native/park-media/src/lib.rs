@@ -87,6 +87,8 @@ pub enum Error {
     AccessDenied,
     ConfirmationRequired,
     InvalidImage,
+    NotFound,
+    Timeout,
     Unavailable,
     Limit,
     Storage,

@@ -2564,5 +2564,7 @@
   "取消静音": "Unmute",
   "管理收藏夹": "Manage folders",
   "还没有收藏的视频": "No favorite videos yet",
-  "未分类": "Uncategorized"
+  "未分类": "Uncategorized",
+  "{value0} 秒后重试": "Retry in {value0}s",
+  "下载 {value0} · 等待 {value1} · 重试 {value2} · 失败 {value3}": "Downloading {value0} · Waiting {value1} · Retrying {value2} · Failed {value3}"
 }

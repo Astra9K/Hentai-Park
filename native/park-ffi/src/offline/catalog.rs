@@ -119,6 +119,28 @@ impl ProgressStore {
                     task.total.as_u64()
                 }
                 .unwrap_or(0);
+                if summary.status == Some(1) {
+                    if let Some((chapter, done, total, bytes)) =
+                        crate::source_service::live_transfer(
+                            &self.root,
+                            &summary.source,
+                            &summary.work_id,
+                        )
+                    {
+                        if task.chapters.iter().any(|c| c.id == chapter)
+                            && !task.completed.contains(&chapter)
+                        {
+                            summary.transfer_active = true;
+                            summary.done = done;
+                            summary.total = total;
+                            summary.bytes = task
+                                .bytes
+                                .as_u64()
+                                .unwrap_or(0)
+                                .saturating_add(bytes);
+                        }
+                    }
+                }
                 let mut shape = std::collections::hash_map::DefaultHasher::new();
                 task.item.title.hash(&mut shape);
                 task.media.hash(&mut shape);

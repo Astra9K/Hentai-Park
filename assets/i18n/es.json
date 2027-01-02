@@ -2564,5 +2564,7 @@
   "取消静音": "Activar sonido",
   "管理收藏夹": "Gestionar carpetas",
   "还没有收藏的视频": "Aún no hay vídeos favoritos",
-  "未分类": "Sin categoría"
+  "未分类": "Sin categoría",
+  "{value0} 秒后重试": "Reintentar en {value0} s",
+  "下载 {value0} · 等待 {value1} · 重试 {value2} · 失败 {value3}": "Descargando {value0} · En espera {value1} · Reintentando {value2} · Fallidas {value3}"
 }

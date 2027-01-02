@@ -1011,9 +1011,26 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                     }
                     if (tab == 2) item(key = "queue-speed") {
                         val rate by DownloadChanges.overall.collectAsState()
-                        rate?.let {
-                            Text(it.display(context), Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
-                                style = MaterialTheme.typography.bodyMedium, color = palette.primary)
+                        val batch by DownloadChanges.updates.collectAsState()
+                        val retrying by DownloadChanges.retrying.collectAsState()
+                        val activeJobs = batch?.jobs?.values.orEmpty()
+                        val retryingCount = retrying.size
+                        val downloadingCount = activeJobs.count { it.status == 1 && DownloadKey(it.source, it.workId) !in retrying }
+                        val waitingCount = activeJobs.count { it.status == 0 && DownloadKey(it.source, it.workId) !in retrying }
+                        val failedCount = activeJobs.count { it.status == 4 }
+                        val summaryText = if (activeJobs.isNotEmpty()) {
+                            prefs.tr("下载 {value0} · 等待 {value1} · 重试 {value2} · 失败 {value3}",
+                                mapOf("value0" to downloadingCount.toString(), "value1" to waitingCount.toString(),
+                                    "value2" to retryingCount.toString(), "value3" to failedCount.toString()))
+                        } else null
+                        val speedText = rate?.let { it.display(context) }
+                        Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
+                            if (speedText != null) {
+                                Text(speedText, style = MaterialTheme.typography.bodyMedium, color = palette.primary)
+                            }
+                            if (summaryText != null) {
+                                Text(summaryText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
                         }
                     }
                     if (tab == 1 || tab == 2) {

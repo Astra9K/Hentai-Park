@@ -10,9 +10,97 @@ use serde_json::{json, Value};
 use std::{
     fs,
     io::{Read, Write},
-    path::Path,
-    sync::atomic::{AtomicUsize, Ordering},
+    path::{Path, PathBuf},
+    sync::{
+        atomic::{AtomicUsize, Ordering},
+        Mutex, OnceLock,
+    },
+    time::{Duration, Instant},
 };
+
+struct LiveEntry {
+    chapter: String,
+    done: u64,
+    total: u64,
+    bytes: u64,
+    written_bytes: u64,
+    written_at: Instant,
+}
+
+static LIVE: OnceLock<Mutex<std::collections::HashMap<(PathBuf, String, String), LiveEntry>>> =
+    OnceLock::new();
+
+fn live() -> &'static Mutex<std::collections::HashMap<(PathBuf, String, String), LiveEntry>> {
+    LIVE.get_or_init(|| Mutex::new(std::collections::HashMap::new()))
+}
+
+fn live_key(root: &Path, source: &str, work: &str) -> (PathBuf, String, String) {
+    (root.to_path_buf(), source.to_owned(), work.to_owned())
+}
+
+pub(crate) fn live_transfer(
+    root: &Path,
+    source: &str,
+    work: &str,
+) -> Option<(String, u64, u64, u64)> {
+    let map = live().lock().ok()?;
+    let entry = map.get(&live_key(root, source, work))?;
+    if entry.written_at.elapsed() > Duration::from_secs(10) {
+        return None;
+    }
+    Some((entry.chapter.clone(), entry.done, entry.total, entry.bytes))
+}
+
+fn clear_live(root: &Path, source: &str, work: &str) {
+    if let Ok(mut map) = live().lock() {
+        map.remove(&live_key(root, source, work));
+    }
+}
+
+fn flush_live_entries(store: &ProgressStore, force: bool) -> usize {
+    let root = store.root.clone();
+    let rows: Vec<(String, String, String, u64, u64, u64)> = {
+        let Ok(map) = live().lock() else { return 0 };
+        map.iter()
+            .filter(|(k, e)| {
+                k.0 == root
+                    && (force
+                        || e.written_at.elapsed() >= Duration::from_millis(500)
+                        || e.bytes.saturating_sub(e.written_bytes) >= 64 * 1024)
+            })
+            .map(|(k, e)| (k.1.clone(), k.2.clone(), e.chapter.clone(), e.done, e.total, e.bytes))
+            .collect()
+    };
+    if rows.is_empty() {
+        return 0;
+    }
+    let written = store
+        .lock()
+        .ok()
+        .and_then(|mut db| queue::record_progress_batch(&mut db, &rows).ok())
+        .unwrap_or(0);
+    if let Ok(mut map) = live().lock() {
+        let now = Instant::now();
+        for (s, w, c, _, _, b) in &rows {
+            if let Some(e) = map.get_mut(&live_key(&root, s, w)) {
+                if e.chapter == *c {
+                    e.written_bytes = *b;
+                    e.written_at = now;
+                }
+            }
+        }
+    }
+    written
+}
+
+#[uniffi::export]
+impl ProgressStore {
+    /// Persist coalesced live transfer counters. Called periodically by the
+    /// Android foreground service so readers never hold a write lock per page.
+    pub fn flush_download_progress(&self) -> u32 {
+        flush_live_entries(self, true) as u32
+    }
+}
 
 /// 下载任务的持久书目。媒体授权只在进程内使用。
 #[derive(uniffi::Record)]
@@ -237,7 +325,9 @@ pub(super) fn checked(value: Value) -> Result<Value> {
             Some("BLOCKED") => SourceFailure::AccessDenied,
             Some("HTTP") if value["error"]["status"] == 403 => SourceFailure::AccessDenied,
             Some("HTTP") if value["error"]["status"] == 401 => SourceFailure::LoginRequired,
-            Some("HTTP") if value["error"]["status"] == 404 => SourceFailure::NotFound,
+            Some("HTTP") if value["error"]["status"] == 404 || value["error"]["status"] == 410 => {
+                SourceFailure::NotFound
+            }
             Some("NOT_FOUND") => SourceFailure::NotFound,
             Some("TIMEOUT") => SourceFailure::Timeout,
             Some("LIMIT") => SourceFailure::Limit,
@@ -312,18 +402,28 @@ impl ChapterJob<'_> {
     }
     fn progress(&self, done: u64, total: u64, bytes: u64) -> Result<()> {
         self.request.check().map_err(|_| SourceFailure::Cancelled)?;
-        let mut db = self.store.lock().map_err(storage)?;
-        queue::record_progress(
-            &mut db,
-            self.source,
-            self.work,
-            self.chapter,
-            self.plan,
-            done,
-            total,
-            bytes,
-        )
-        .map_err(|_| SourceFailure::Storage)
+        let key = live_key(&self.store.root, self.source, self.work);
+        let should_flush = {
+            let mut map = live().lock().map_err(|_| SourceFailure::Storage)?;
+            let entry = map.entry(key).or_insert_with(|| LiveEntry {
+                chapter: self.chapter.to_owned(),
+                done,
+                total,
+                bytes,
+                written_bytes: 0,
+                written_at: Instant::now() - Duration::from_secs(1),
+            });
+            entry.chapter = self.chapter.to_owned();
+            entry.done = done;
+            entry.total = total;
+            entry.bytes = bytes;
+            entry.written_at.elapsed() >= Duration::from_millis(500)
+                || bytes.saturating_sub(entry.written_bytes) >= 64 * 1024
+        };
+        if should_flush {
+            flush_live_entries(self.store, false);
+        }
+        Ok(())
     }
     fn call(&self, method: &str, args: &[Value]) -> Result<Value> {
         let (_, value) = self.service.catalog.invoke(
@@ -688,11 +788,13 @@ impl SourceService {
         let mut complete = false;
         loop {
             request.check().map_err(|_| SourceFailure::Cancelled)?;
+            flush_live_entries(&store, true);
             let plan = {
                 let mut db = store.lock().map_err(storage)?;
                 match queue::plan(&db, &source, &work) {
                     Ok(plan) => plan,
                     Err(park_storage::downloads::Error::Unavailable) => {
+                        clear_live(&store.root, &source, &work);
                         return Ok(complete);
                     }
                     Err(_) => {
@@ -703,11 +805,18 @@ impl SourceService {
                     }
                 }
             };
-            let Some((chapter, title)) = plan.chapters.first() else {
+            let Some((chapter, title)) = plan.chapters.first().cloned() else {
+                clear_live(&store.root, &source, &work);
                 return Ok(complete);
             };
             let selection = (plan.media == "video").then_some(&plan.selection);
-            let retry = cfg!(target_os = "android") && plan.retry_chapter.as_ref() == Some(chapter);
+            let is_retry = cfg!(target_os = "android")
+                && plan.retry_chapter.as_deref() == Some(chapter.as_str());
+            let budget = if cfg!(target_os = "android") {
+                Some(Duration::from_secs(if is_retry { 25 } else { 75 }))
+            } else {
+                None
+            };
             let result = (|| {
                 let attempt = request.worker_child();
                 let job = ChapterJob {
@@ -715,16 +824,18 @@ impl SourceService {
                     service: self,
                     source: &source,
                     work: &work,
-                    chapter,
+                    chapter: &chapter,
                     plan: &plan,
                     selection,
                     request: &attempt,
                 };
-                let (bytes, video) = download_attempt(&attempt, retry, || {
+                let run_once = || {
                     attempt.check().map_err(|_| SourceFailure::Cancelled)?;
                     job.write(|_| Ok(()))?;
                     Ok(match plan.media.as_str() {
-                        "comic" => (job.comic(title, pages.clamp(1, 8) as usize)?, None),
+                        "comic" => {
+                            (job.comic(title.as_str(), pages.clamp(1, 8) as usize)?, None)
+                        }
                         "novel" => (job.novel()?, None),
                         "video" => {
                             let (size, path) = job.video(&plan)?;
@@ -733,14 +844,19 @@ impl SourceService {
                         "bundle" => (job.bundle(&plan)?, None),
                         _ => return Err(SourceFailure::Unsupported),
                     })
-                })?;
+                };
+                let (bytes, video) = match budget {
+                    Some(limit) => bounded_attempt(&attempt, limit, run_once),
+                    None => run_once(),
+                }?;
+                clear_live(&store.root, &source, &work);
                 request.check().map_err(|_| SourceFailure::Cancelled)?;
                 let mut db = store.lock().map_err(storage)?;
                 queue::finish_chapter(
                     &mut db,
                     &source,
                     &work,
-                    chapter,
+                    &chapter,
                     bytes,
                     video.as_deref(),
                     &plan,
@@ -763,10 +879,17 @@ impl SourceService {
                         return Ok(false);
                     }
                     if cfg!(target_os = "android")
-                        && plan.retry_chapter.is_none()
                         && transient(&error)
+                        && plan.retry_count < 2
                     {
-                        queue::defer_retry(&mut db, &source, &work, chapter, &plan)
+                        let _ = queue::defer_retry(
+                            &mut db,
+                            &source,
+                            &work,
+                            &chapter,
+                            plan.retry_count + 1,
+                            &plan,
+                        )
                             .map_err(|_| SourceFailure::Storage)?;
                         // Release the native slot; the service schedules another work first.
                         return Ok(false);
@@ -776,6 +899,9 @@ impl SourceService {
                         .map_err(|_| SourceFailure::Storage)?
                     {
                         // 书库已接受其他窗口的选择，由调度器领取最新任务。
+                        return Ok(false);
+                    }
+                    if matches!(error, SourceFailure::Cancelled) {
                         return Ok(false);
                     }
                     return Err(error);
@@ -797,23 +923,20 @@ fn transient(error: &SourceFailure) -> bool {
     )
 }
 
-// Only the extra attempt has a deadline. Cancel its child token, never the
-// caller's token: a real user cancellation must not become a timeout failure.
-fn download_attempt<T>(
+// Cancel only the child token on soft budget expiry. The caller checks its own
+// token separately so user cancellation is never confused with a timeout.
+fn bounded_attempt<T>(
     request: &Request,
-    retry: bool,
+    limit: Duration,
     run: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
-    if !retry {
-        return run();
-    }
     let token = request.cancelled.clone();
     let (done, wait) = std::sync::mpsc::channel::<()>();
     let timer = std::thread::Builder::new()
-        .name("download-deadline".into())
+        .name("download-budget".into())
         .spawn(move || {
             if matches!(
-                wait.recv_timeout(Duration::from_secs(20)),
+                wait.recv_timeout(limit),
                 Err(std::sync::mpsc::RecvTimeoutError::Timeout)
             ) {
                 token.cancel();

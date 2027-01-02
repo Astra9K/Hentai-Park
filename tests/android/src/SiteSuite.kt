@@ -42,6 +42,10 @@ class SiteSuite : Instrumentation() {
     override fun onStart() {
         try {
             check(targetContext.packageName.endsWith(".sitetests"))
+            if (arguments.getString("downloadQueue") == "yes") {
+                runDownloadQueueTest()
+                return
+            }
             check(arguments.getString("adult") == "yes")
             val filterKeys = arguments.getString("keys").orEmpty()
                 .split(',').map { it.trim() }.filter { it.isNotEmpty() }.toSet()
@@ -132,6 +136,174 @@ class SiteSuite : Instrumentation() {
                 putString("suite", "ABORTED")
                 putString("reason", t.javaClass.simpleName)
             })
+        }
+    }
+
+    private fun notifyStep(step: String, detail: String) {
+        sendStatus(2, Bundle().apply { putString("dq", "$step $detail") })
+    }
+
+    private fun runDownloadQueueTest() {
+        try {
+            val app = targetContext.applicationContext
+            lateinit var store: ProgressStore
+            lateinit var service: SourceService
+            runBlocking {
+                store = openLibrary(app)
+                service = AndroidSources.get(app)
+            }
+            val source = arguments.getString("site") ?: "yandere"
+            val count = arguments.getInt("count", 10).coerceIn(1, 30)
+            val dir = java.io.File(app.getExternalFilesDir(null), "queue-test").apply { mkdirs() }
+            val feedKey = if (source == "danbooru") "latest" else "popular"
+            val resumeMode = arguments.getString("resume") == "yes"
+            val ids = ArrayList<String>()
+            var scanMs = 0L
+            var badCount = 0
+            if (!resumeMode) {
+                for (page in 1..(if (source == "danbooru") 12 else 2)) {
+                    if (ids.size >= count) break
+                    val opts = org.json.JSONObject().put("page", page).put("cursor", null)
+                        .put("common", org.json.JSONObject())
+                        .put("options", org.json.JSONObject().put("rating", if (source == "danbooru") "g" else "safe"))
+                    val r = Request()
+                    val feedRaw = try {
+                        runBlocking(Dispatchers.IO) { service.browse(source, BrowseMethod.FEED, org.json.JSONArray().put(feedKey).put(opts).toString(), r).content }
+                    } catch (_: Exception) { null } finally { r.close() }
+                    if (feedRaw == null) { android.util.Log.e("HPQueueTest", "feed timeout/err page=" + page); break }
+                    val feed = org.json.JSONObject(feedRaw)
+                    val items = feed.getJSONArray("items")
+                    for (idx in 0 until items.length()) {
+                        if (ids.size >= count) break
+                        val row = items.getJSONObject(idx)
+                        if (source == "danbooru" && row.optString("contentRating") != "safe") continue
+                        val id = row.getString("id")
+                        val already = runCatching { store.detailDownloadTask(source, id) }.getOrNull()
+                        if (id in ids || already != null) continue
+                        val t0 = SystemClock.elapsedRealtime()
+                        val req = Request()
+                        val detailRaw = try {
+                            runBlocking(Dispatchers.IO) { service.browse(source, BrowseMethod.DETAIL, org.json.JSONArray().put(id).put(row).toString(), req).content }
+                        } catch (_: Exception) { null } finally { req.close() }
+                        val detail = if (detailRaw != null) org.json.JSONObject(detailRaw) else null
+                        scanMs += SystemClock.elapsedRealtime() - t0
+                        if (detail == null || detail.optBoolean("previewOnly")) continue
+                        if (source == "danbooru" && (!detail.toString().contains("no_humans") || detail.optString("contentRating") != "safe")) continue
+                        val chaptersJson = detail.optJSONArray("chapters")
+                        val chapterIds = if (chaptersJson != null && chaptersJson.length() > 0) {
+                            (0 until chaptersJson.length()).map { chaptersJson.getJSONObject(it).getString("id") }
+                        } else listOf(detail.optString("singleChapterId").ifBlank { "_" })
+                        val book = DownloadBook(source, id, detail.optString("title", id), "comic", "illustration",
+                            detail.optString("cover").ifEmpty { null }, if (chapterIds.size == 1) chapterIds[0] else null)
+                        try {
+                            store.enqueueDownload(book, chapterIds.map { OfflineChapter(it, detail.optString("title", id)) }, dir.absolutePath, null, null)
+                        } catch (e: Exception) {
+                            android.util.Log.e("HPQueueTest", "enqueue fail id=" + id + " ch=" + chapterIds + " single=" + book.singleChapterId + " err=" + e.toString())
+                            badCount++
+                            continue
+                        }
+                        ids.add(id)
+                    }
+                }
+            } else {
+                for (row in store.libraryWorks()) {
+                    if ((row.downloadStatus == 0 || row.downloadStatus == 1 || row.downloadStatus == 4) && row.downloadStatus != 3) ids.add(row.workId)
+                }
+            }
+            val keys = ids.mapTo(linkedSetOf()) { DownloadKey(source, it) }
+            val plan = QueuePlan(keys, false, 3u, 2u, 4u, "DownloadTest", "test")
+            check(DownloadService.update(app, plan, true))
+            val overallSeen = java.util.Collections.synchronizedList(ArrayList<String>())
+            val retrySeen = java.util.Collections.synchronizedList(ArrayList<String>())
+            val rateScope = CoroutineScope(Dispatchers.Default)
+            val collector = rateScope.launch {
+                DownloadChanges.overall.collect { r -> if (r != null) overallSeen.add(r.bytesPerSecond.toString() + ":" + r.etaSeconds) }
+            }
+            val retryCollector = rateScope.launch {
+                DownloadChanges.retrying.collect { m -> if (m.isNotEmpty()) retrySeen.add(m.size.toString()) }
+            }
+
+            suspend fun waitUntil(timeoutMs: Long, predicate: () -> Boolean): Boolean {
+                val start = SystemClock.elapsedRealtime()
+                while (SystemClock.elapsedRealtime() - start < timeoutMs) {
+                    if (predicate()) return true
+                    delay(500)
+                }
+                return false
+            }
+            fun counts(): List<Int> = runBlocking(Dispatchers.IO) {
+                val list = store.libraryWorks()
+                listOf(
+                    list.count { it.downloadStatus == 3 },
+                    list.count { it.downloadStatus == 1 },
+                    list.count { it.downloadStatus == 0 },
+                    list.count { it.downloadStatus == 4 },
+                )
+            }
+
+            runBlocking {
+            val results = StringBuilder()
+            if (!resumeMode) {
+                val c0 = counts()
+                results.append("initial=" + ids.size + " ")
+                val ok1 = waitUntil(30000) { overallSeen.isNotEmpty() && counts()[0] >= 1 }
+                results.append("speed_seen=${'$'}ok1 eta_seen=${overallSeen.count { !it.endsWith(":null") }} ")
+            }
+
+            // Pause/resume subset while running
+            if (!resumeMode && ids.size >= 5) {
+                val subset = ids.drop(3).take(2)
+                withContext(Dispatchers.IO) { store.changeDownloadQueue(subset.map { DownloadTarget(source, it) }, false) }
+                DownloadChanges.notifyQueued()
+                delay(1500)
+                withContext(Dispatchers.IO) { store.changeDownloadQueue(subset.map { DownloadTarget(source, it) }, true) }
+                DownloadChanges.notifyQueued()
+                results.append("pause_resume=ok ")
+            }
+
+            if (badCount > 0) results.append("skipped_bad=" + badCount + " ")
+            if (resumeMode) {
+                // After force-stop and service restart: let service resume remaining work.
+                val terminal = waitUntil(180000) {
+                    val c = counts()
+                    c[0] + c[3] >= store.libraryWorks().count { it.downloadStatus in listOf(1,2,3,4) } && c[1] + c[2] == 0
+                }
+                val c = counts()
+                results.append("resume_terminal=" + terminal + " done=" + c[0] + " failed=" + c[3] + " ")
+            } else {
+                val terminal = waitUntil(150000) {
+                    val c = counts()
+                    (c[0] + c[3]) >= ids.size && (c[1] + c[2]) == 0
+                }
+                val c = counts()
+                results.append("terminal=" + terminal + " done=" + c[0] + " failed=" + c[3] + " retry_events=" + retrySeen.size + " overall_samples=" + overallSeen.size + " ")
+
+                val failedRows = store.libraryWorks().filter { it.downloadStatus == 4 }.map { it.workId }
+                if (failedRows.isNotEmpty()) {
+                    withContext(Dispatchers.IO) { store.changeDownloadQueue(failedRows.map { DownloadTarget(source, it) }, true) }
+                    DownloadChanges.notifyQueued()
+                    val manualPlan = plan.copy(keys = failedRows.mapTo(linkedSetOf()) { DownloadKey(source, it) }, notice = "manual")
+                    DownloadService.update(app, manualPlan, true)
+                    // Confirm the manual resume actually starts workers (or completes), then hand back the full plan.
+                    val started = waitUntil(15000) { counts()[1] > 0 || counts()[0] > c[0] || counts()[3] == 0 }
+                    results.append("manual_started=" + started + " ")
+                    DownloadService.update(app, plan, true)
+                    // Let remaining deferred/manual retries finish for up to 75s.
+                    waitUntil(75000) { val c2 = counts(); (c2[1] + c2[2]) == 0 }
+                    val after = counts()
+                    val reasons = store.libraryWorks().filter { it.downloadStatus == 4 }.map { (it.workId.takeLast(4) + ":") + (store.downloadRowInfo(it.source, it.workId).error ?: "?") }.joinToString(",")
+                    results.append("after_drain_done=" + after[0] + " failed=" + after[3] + " reasons=[" + reasons + "] ")
+                }
+            }
+
+            DownloadService.update(app, plan.copy(keys = emptySet()), false)
+            collector.cancel()
+            retryCollector.cancel()
+            rateScope.cancel()
+            finish(-1, Bundle().apply { putString("suite", "QUEUE_COMPLETE"); putString("report", results.toString().trim()) })
+            }
+        } catch (t: Throwable) {
+            finish(0, Bundle().apply { putString("suite", "QUEUE_ABORT"); putString("reason", t.javaClass.simpleName + " " + t.stackTrace.filter { it.className.contains("hentai_park") && !it.className.contains("SiteSuite") }.take(2).joinToString(";") + " LINE:" + t.stackTrace.firstOrNull { it.className.contains("SiteSuite") }?.lineNumber) })
         }
     }
 }

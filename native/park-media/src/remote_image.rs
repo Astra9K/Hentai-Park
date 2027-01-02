@@ -586,6 +586,7 @@ impl RemoteImages {
                             Ok(asset) => return Ok(asset),
                             Err(Error::Cancelled) => return Err(Error::Cancelled),
                             Err(Error::Storage) => return Err(Error::Storage),
+                            Err(Error::NotFound) => return Err(Error::NotFound),
                             Err(err) => last = err,
                         }
                     }
@@ -650,11 +651,15 @@ impl RemoteImages {
         ));
         let response = match result {
             Ok(r) if r.status.is_success() => r,
-            Ok(r) if matches!(r.status.as_u16(), 401 | 403 | 404 | 410 | 509) => {
+            Ok(r) if matches!(r.status.as_u16(), 404 | 410) => {
+                return Err(Error::NotFound);
+            }
+            Ok(r) if matches!(r.status.as_u16(), 401 | 403 | 509) => {
                 return Err(Error::AccessDenied);
             }
             Ok(r) if r.status.as_u16() == 429 => return Err(Error::Limit),
             Err(park_net::Error::Cancelled) => return Err(Error::Cancelled),
+            Err(park_net::Error::Timeout) => return Err(Error::Timeout),
             _ => return Err(Error::Unavailable),
         };
         Self::prepare_bytes(
