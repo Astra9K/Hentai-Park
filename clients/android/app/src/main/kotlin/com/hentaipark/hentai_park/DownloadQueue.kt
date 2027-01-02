@@ -13,6 +13,7 @@ import android.content.pm.ServiceInfo
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
+import android.os.SystemClock
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
@@ -54,6 +55,11 @@ private fun ConnectivityManager.allowed(wifiOnly: Boolean): Boolean {
     val network = getNetworkCapabilities(activeNetwork) ?: return false
     return network.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
         (!wifiOnly || network.hasTransport(NetworkCapabilities.TRANSPORT_WIFI))
+}
+
+internal fun TransferRate.display(context: Context): String {
+    val speed = Formatter.formatShortFileSize(context, bytesPerSecond) + "/s"
+    return etaSeconds?.let { "$speed · ≈ " + android.text.format.DateUtils.formatElapsedTime(it) } ?: speed
 }
 
 private fun ConnectivityManager.connectivity(wifiOnly: Boolean) = callbackFlow {
@@ -107,6 +113,10 @@ class DownloadService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val jobs = mutableMapOf<DownloadKey, Job>()
     private val finished = mutableSetOf<DownloadKey>()
+    private val windows = mutableMapOf<String, SiteWindow>()
+    private val deferred = mutableMapOf<DownloadKey, Job>()
+    private val throughput = QueueMeter<DownloadKey>()
+    private val meters = mutableMapOf<DownloadKey, TransferMeter>()
     private var wake: PowerManager.WakeLock? = null
     private var monitor: Job? = null
     private var notificationRefresh: Job? = null
@@ -139,6 +149,7 @@ class DownloadService : Service() {
         val previous = plan
         plan = next
         finished.retainAll(next.keys)
+        for (key in deferred.keys.toList()) if (key !in next.keys) deferred.remove(key)?.cancel()
         if (previous?.wifiOnly != next.wifiOnly) {
             monitor?.cancel()
             monitor = scope.launch { manager.connectivity(next.wifiOnly).collect { reconcile() } }
@@ -156,7 +167,12 @@ class DownloadService : Service() {
                                     val (keys, revision) = withContext(Dispatchers.Main) {
                                         jobs.keys.toList() to DownloadChanges.revision
                                     }
-                                    if (keys.isEmpty()) continue
+                                    if (keys.isEmpty()) {
+                                        withContext(Dispatchers.Main) {
+                                            if (jobs.isEmpty()) DownloadChanges.overall.value = null
+                                        }
+                                        continue
+                                    }
                                     val tasks = store.transferSummaries(keys.filter { it.edition == null }
                                         .map { DownloadTarget(it.source, it.work) }).associateBy { it.taskKey() }
                                     val hasGames = keys.any { it.edition != null }
@@ -175,6 +191,20 @@ class DownloadService : Service() {
                                     withContext(Dispatchers.Main) {
                                         if (keys == jobs.keys.toList() && revision == DownloadChanges.revision) {
                                             DownloadChanges.updates.value = batch
+                                            val now = SystemClock.elapsedRealtime()
+                                            DownloadChanges.rates.value = buildMap {
+                                                for ((key, task) in tasks) {
+                                                    throughput.update(key, task.bytes.toLong())
+                                                    val rate = meters.getOrPut(key) { TransferMeter() }.sample(
+                                                        now, task.bytes.toLong(), task.done.toLong(), task.total.toLong())
+                                                    if (rate != null) put(key, rate)
+                                                }
+                                            }
+                                            val remaining = (plan?.keys?.size ?: 0) - finished.size
+                                            val aggregate = if (tasks.isEmpty()) null else throughput.sample(now, remaining)
+                                            val single = DownloadChanges.rates.value.values.singleOrNull()
+                                            DownloadChanges.overall.value = if (remaining == 1 && single?.etaSeconds != null)
+                                                single else aggregate
                                             refreshNotification(stats)
                                         }
                                     }
@@ -223,7 +253,8 @@ class DownloadService : Service() {
         val percent = if (stats.isEmpty() || stats.any { it.fraction == null }) null
             else (stats.map { it.fraction!! }.average() * 100).toInt().coerceIn(0, 100)
         val size = stats.sumOf { it.bytes }.takeIf { it > 0 }?.let { Formatter.formatShortFileSize(this, it) }
-        val text = listOfNotNull(percent?.let { "$it%" }, size, current.notice).joinToString(" · ")
+        val speed = DownloadChanges.overall.value?.display(this)
+        val text = listOfNotNull(percent?.let { "$it%" }, speed, size, current.notice).joinToString(" · ")
         getSystemService(NotificationManager::class.java).notify(ID, notification(current.title, text, percent))
     }
 
@@ -235,27 +266,62 @@ class DownloadService : Service() {
         val active = jobs.keys.groupingBy { it.source }.eachCount().toMutableMap()
         val works = next.works.toInt().coerceAtLeast(1)
         val sites = next.sites.toInt().coerceAtLeast(1)
+        val caps = manager.getNetworkCapabilities(manager.activeNetwork)
+        val constrained = manager.isActiveNetworkMetered || caps == null ||
+            !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) ||
+            caps.linkDownstreamBandwidthKbps in 1..2000
+        val now = SystemClock.elapsedRealtime()
         for (key in wanted) {
-            if (key in finished || key in jobs) continue
+            if (key in finished || key in jobs || key in deferred) continue
+            val window = windows.getOrPut(key.source) { SiteWindow() }
+            val limit = window.limit(works, constrained, now)
             val count = active[key.source] ?: 0
-            if (count >= works || count == 0 && active.size >= sites) continue
+            if (count >= limit || count == 0 && active.size >= sites) continue
             val worker = scope.launch(start = CoroutineStart.LAZY) {
                 try {
+                    var retry = false
                     val grant = if (key.edition != null) GameQueueGrants.take(key) else null
                     grant.use {
                         withContext(Dispatchers.IO) {
                             openLibrary(this@DownloadService).use { store ->
                                 if (key.edition != null) sourceCall(this@DownloadService) { service, request ->
                                     service.runGameDownload(store, key.parts(), grant, request)
-                                } else while (!sourceCall(this@DownloadService) { service, request ->
-                                    service.runDownload(store, key.source, key.work, next.sites, next.works, next.pages, request)
-                                }) delay(700)
+                                } else {
+                                    val targets = listOf(DownloadTarget(key.source, key.work))
+                                    // Telemetry failures must not prevent a download from running.
+                                    val initial = try { store.transferSummaries(targets).firstOrNull()?.bytes }
+                                        catch (_: uniffi.park_ffi.StorageException) { null }
+                                    if (initial != null) withContext(Dispatchers.Main) {
+                                        throughput.start(key, initial.toLong())
+                                    }
+                                    val completed = sourceCall(this@DownloadService) { service, request ->
+                                        service.runDownload(store, key.source, key.work, next.sites, next.works,
+                                            if (constrained) 1u else next.pages, request)
+                                    }
+                                    val row = try { store.transferSummaries(targets).firstOrNull() }
+                                        catch (_: uniffi.park_ffi.StorageException) { null }
+                                    if (completed && row != null) withContext(Dispatchers.Main) {
+                                        throughput.finish(key, row.bytes.toLong())
+                                    }
+                                    retry = !completed && row != null && !row.deleting && row.status in 0..1
+                                }
                             }
                         }
                     }
+                    if (retry) {
+                        window.slow(SystemClock.elapsedRealtime())
+                        deferred[key] = scope.launch {
+                            delay(2000)
+                            deferred.remove(key)
+                            reconcile()
+                        }
+                        return@launch
+                    }
+                    window.success(SystemClock.elapsedRealtime())
                 } catch (e: CancellationException) {
                     throw e
                 } catch (_: Exception) {
+                    window.slow(SystemClock.elapsedRealtime())
                     // The store owns the failure and its retry state. Never replay a stale
                     // Activity plan here, even if there is no longer a UI to refresh it.
                 }
@@ -263,11 +329,15 @@ class DownloadService : Service() {
                 // removes the key before an explicit resume can enqueue it again.
                 finished.add(key)
             }
+            if (jobs.isEmpty()) throughput.sample(now, wanted.size - finished.size)
             jobs[key] = worker
             active[key.source] = count + 1
             worker.invokeOnCompletion {
                 scope.launch {
                     jobs.remove(key)
+                    meters.remove(key)
+                    throughput.finish(key, null)
+                    DownloadChanges.rates.value = DownloadChanges.rates.value - key
                     DownloadChanges.notifyQueued()
                     reconcile()
                 }
@@ -296,6 +366,8 @@ class DownloadService : Service() {
         if (owner === this) owner = null
         scope.cancel()
         notificationRefresh = null
+        DownloadChanges.rates.value = emptyMap()
+        DownloadChanges.overall.value = null
         wake?.let { if (it.isHeld) it.release() }
         stopForeground(STOP_FOREGROUND_REMOVE)
         super.onDestroy()

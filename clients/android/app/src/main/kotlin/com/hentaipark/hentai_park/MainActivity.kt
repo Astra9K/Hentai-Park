@@ -474,7 +474,7 @@ internal class ReaderPreferences(activity: Activity, internal val store: Progres
     }
     val downloadLimits = mutableStateMapOf(
         "downloadSiteConcurrency" to data.optInt("downloadSiteConcurrency",3).coerceIn(1,8),
-        "downloadTaskConcurrency" to data.optInt("downloadTaskConcurrency",1).coerceIn(1,8),
+        "downloadTaskConcurrency" to data.optInt("downloadTaskConcurrency",2).coerceIn(1,8),
         "downloadConcurrency" to data.optInt("downloadConcurrency",3).coerceIn(1,8),
     )
     val downloadSites get() = downloadLimits.getValue("downloadSiteConcurrency").toUInt()

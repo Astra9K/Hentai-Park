@@ -125,7 +125,11 @@ internal fun DownloadTaskStatus(row: LibraryWork, info: DownloadRowInfo?, online
     }
     val bytes = info?.bytes?.takeIf { it > 0uL }?.let { Formatter.formatShortFileSize(context,it.toLong()) }
     val state = info?.status ?: row.downloadStatus
-    val details = listOfNotNull(progress, bytes).joinToString(" · ")
+    val rate = if (state == 1) {
+        val rates by DownloadChanges.rates.collectAsState()
+        rates[DownloadKey(row.source, row.workId)]?.display(context)
+    } else null
+    val details = listOfNotNull(progress, bytes, rate).joinToString(" · ")
     val status = when (state) {
         0 -> listOfNotNull(prefs.tr(if (!online && prefs.downloadWifiOnly) "等待 Wi-Fi" else "等待中"), bytes).joinToString(" · ")
         1 -> details.ifEmpty { prefs.tr("准备中…") }

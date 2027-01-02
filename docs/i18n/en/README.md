@@ -18,7 +18,7 @@
 
 ## Fork highlights · Android / Windows
 
-[Astra9K · v0.20.9 · Android arm64 APK / Windows x64 EXE](https://github.com/Astra9K/Hentai-Park/releases/latest) · [Upstream · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
+[Astra9K · v0.20.10 · Android arm64 APK / Windows x64 EXE](https://github.com/Astra9K/Hentai-Park/releases/latest) · [Upstream · twobirdsfly](https://github.com/twobirdsfly/Hentai-Park)
 
 Pick sites once for a mixed portrait feed. Set mute on entry, preload 0–5 videos, choose gestures and set a sleep timer.
 

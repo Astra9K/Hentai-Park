@@ -128,6 +128,7 @@ impl DownloadSlot {
 }
 
 pub struct DownloadPlan {
+    pub retry_chapter: Option<String>,
     created_at: i64,
     pub directory: PathBuf,
     pub media: String,
@@ -198,6 +199,7 @@ pub fn plan(db: &Connection, source: &str, work: &str) -> Result<DownloadPlan> {
         })
         .collect::<Result<_>>()?;
     Ok(DownloadPlan {
+        retry_chapter: task["retryChapter"].as_str().map(str::to_owned),
         created_at,
         directory,
         media: task["media"].as_str().ok_or(Error::Invalid)?.into(),
@@ -272,6 +274,9 @@ fn write_queue_status(
     t: &mut Value,
     resume: bool,
 ) -> Result<()> {
+    t.as_object_mut()
+        .ok_or(Error::Invalid)?
+        .remove("retryChapter");
     t["status"] = Value::from(if resume { 0 } else { 2 });
     t["error"] = Value::Null;
     reconcile(t)?;
@@ -310,6 +315,29 @@ pub fn change_queue_batch(
     tx.commit()?;
     Ok(changed)
 }
+/// Reserve one automatic retry for this work. Never revive an obsolete plan.
+pub fn defer_retry(
+    db: &mut Connection,
+    source: &str,
+    work: &str,
+    chapter: &str,
+    plan: &DownloadPlan,
+) -> Result<()> {
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let uid = format!("{source}:{work}");
+    let (_, mut t, created_at) = task_version(&tx, &uid, source, work)?;
+    if plan.pending(&t, created_at, chapter) && t["retryChapter"].is_null() {
+        t["retryChapter"] = Value::from(chapter);
+        t["status"] = Value::from(0);
+        tx.execute(
+            "UPDATE download_tasks SET json=? WHERE uid=?",
+            params![t.to_string(), uid],
+        )?;
+    }
+    tx.commit()?;
+    Ok(())
+}
+
 pub fn record_failure(
     db: &mut Connection,
     source: &str,
@@ -401,6 +429,11 @@ pub fn finish_chapter(
     t.as_object_mut().ok_or(Error::Invalid)?.remove("transfer");
     t["error"] = Value::Null;
     let finished = reconcile(&mut t)?;
+    if finished {
+        t.as_object_mut()
+            .ok_or(Error::Invalid)?
+            .remove("retryChapter");
+    }
     tx.execute(
         "UPDATE download_tasks SET json=? WHERE uid=?",
         params![t.to_string(), uid],
@@ -413,6 +446,41 @@ pub fn finish_chapter(
 mod replan_tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn deferred_work_survives_reopen_but_cannot_revive_paused_work() {
+        let temp = tempfile::tempdir().unwrap();
+        let path = temp.path().join("park.db");
+        let mut db = crate::desktop::open(&path).unwrap();
+        let tx = db.transaction().unwrap();
+        enqueue_chapters(
+            &tx,
+            "test",
+            &json!({"id":"1","title":"sample"}),
+            &[json!({"id":"a","title":"page"})],
+            &temp.path().join("downloads"),
+            "comic",
+            None,
+            1,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+        let first = plan(&db, "test", "1").unwrap();
+        defer_retry(&mut db, "test", "1", "a", &first).unwrap();
+        drop(db);
+        let mut db = crate::desktop::open(&path).unwrap();
+        let retry = plan(&db, "test", "1").unwrap();
+        assert_eq!(retry.retry_chapter.as_deref(), Some("a"));
+        change_status(&mut db, "test", "1", false).unwrap();
+        defer_retry(&mut db, "test", "1", "a", &first).unwrap();
+        assert!(matches!(plan(&db, "test", "1"), Err(Error::Unavailable)));
+        change_status(&mut db, "test", "1", true).unwrap();
+        let resumed = plan(&db, "test", "1").unwrap();
+        assert!(resumed.retry_chapter.is_none());
+        defer_retry(&mut db, "test", "1", "a", &resumed).unwrap();
+        assert!(finish_chapter(&mut db, "test", "1", "a", 42, None, &resumed).unwrap());
+        assert!(task(&db, "test:1", "test", "1").unwrap().1["retryChapter"].is_null());
+    }
 
     #[test]
     fn mid_flight_enqueued_chapters_are_picked_up_on_replan() {
@@ -463,7 +531,11 @@ mod replan_tests {
         assert!(!finished);
 
         let next_plan = plan(&db, "wnacg", "w1").unwrap();
-        let ids: Vec<&str> = next_plan.chapters.iter().map(|(id, _)| id.as_str()).collect();
+        let ids: Vec<&str> = next_plan
+            .chapters
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .collect();
         assert_eq!(ids, vec!["c2"]);
 
         // Pausing turns plan() into Unavailable instead of a storage error.

@@ -14,6 +14,8 @@ internal data class QueueBatch(
 internal object DownloadChanges {
     var revision by mutableIntStateOf(0)
         private set
+    val overall = MutableStateFlow<TransferRate?>(null)
+    val rates = MutableStateFlow<Map<DownloadKey, TransferRate>>(emptyMap())
     val updates = MutableStateFlow<QueueBatch?>(null)
 
     fun notifyQueued() {

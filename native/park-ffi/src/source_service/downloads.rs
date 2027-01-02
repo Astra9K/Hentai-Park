@@ -707,7 +707,9 @@ impl SourceService {
                 return Ok(complete);
             };
             let selection = (plan.media == "video").then_some(&plan.selection);
+            let retry = cfg!(target_os = "android") && plan.retry_chapter.as_ref() == Some(chapter);
             let result = (|| {
+                let attempt = request.worker_child();
                 let job = ChapterJob {
                     store: &store,
                     service: self,
@@ -716,10 +718,10 @@ impl SourceService {
                     chapter,
                     plan: &plan,
                     selection,
-                    request: &request,
+                    request: &attempt,
                 };
-                let (bytes, video) = retry_transfer(&request, || {
-                    // 每次重试都核对暂停、删除和换线，不能用旧计划重新排队。
+                let (bytes, video) = download_attempt(&attempt, retry, || {
+                    attempt.check().map_err(|_| SourceFailure::Cancelled)?;
                     job.write(|_| Ok(()))?;
                     Ok(match plan.media.as_str() {
                         "comic" => (job.comic(title, pages.clamp(1, 8) as usize)?, None),
@@ -760,6 +762,15 @@ impl SourceService {
                     if matches!(error, SourceFailure::Cancelled) {
                         return Ok(false);
                     }
+                    if cfg!(target_os = "android")
+                        && plan.retry_chapter.is_none()
+                        && transient(&error)
+                    {
+                        queue::defer_retry(&mut db, &source, &work, chapter, &plan)
+                            .map_err(|_| SourceFailure::Storage)?;
+                        // Release the native slot; the service schedules another work first.
+                        return Ok(false);
+                    }
                     let code = source_failure_code(&error);
                     if !queue::record_failure(&mut db, &source, &work, Some(&plan), code)
                         .map_err(|_| SourceFailure::Storage)?
@@ -774,7 +785,51 @@ impl SourceService {
     }
 }
 
-/// Android 下载由前台服务持有，等待期间保留任务状态和工作锁，取消立即退出。
+fn transient(error: &SourceFailure) -> bool {
+    matches!(
+        error,
+        SourceFailure::Network
+            | SourceFailure::Connection
+            | SourceFailure::Dns
+            | SourceFailure::Timeout
+            | SourceFailure::ReceiveTimeout
+            | SourceFailure::Unavailable
+    )
+}
+
+// Only the extra attempt has a deadline. Cancel its child token, never the
+// caller's token: a real user cancellation must not become a timeout failure.
+fn download_attempt<T>(
+    request: &Request,
+    retry: bool,
+    run: impl FnOnce() -> Result<T>,
+) -> Result<T> {
+    if !retry {
+        return run();
+    }
+    let token = request.cancelled.clone();
+    let (done, wait) = std::sync::mpsc::channel::<()>();
+    let timer = std::thread::Builder::new()
+        .name("download-deadline".into())
+        .spawn(move || {
+            if matches!(
+                wait.recv_timeout(Duration::from_secs(20)),
+                Err(std::sync::mpsc::RecvTimeoutError::Timeout)
+            ) {
+                token.cancel();
+            }
+        })
+        .map_err(|_| SourceFailure::Unavailable)?;
+    let result = run();
+    drop(done);
+    let _ = timer.join();
+    if result.is_err() && request.cancelled.is_cancelled() {
+        return Err(SourceFailure::Timeout);
+    }
+    result
+}
+
+// Game grants have a separate lifecycle and cannot be queued as chapters.
 pub(super) fn retry_transfer<T>(
     request: &Request,
     mut run: impl FnMut() -> Result<T>,

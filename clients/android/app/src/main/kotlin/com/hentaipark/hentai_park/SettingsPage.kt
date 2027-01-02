@@ -685,7 +685,7 @@ private fun DownloadLimits(prefs: ReaderPreferences, writes: PreferenceWrites) {
     val labels = mapOf("downloadSiteConcurrency" to "同时下载站点数", "downloadTaskConcurrency" to "每站同时下载作品数",
         "downloadConcurrency" to "每个下载任务的并发页数")
     SettingsGroup(title = prefs.tr("下载并发"),
-        footer = prefs.tr("站点与作品并发适用于漫画、视频、小说和游戏直链。并发页数仅用于漫画图片。调低上限不会中断正在下载的任务。")) {
+        footer = prefs.tr("每站作品数是并发上限。使用计费网络、带宽较低或下载失败时会减少并发，网络恢复后逐步增加。并发页数仅用于漫画图片。调低上限不会中断正在下载的任务。")) {
         labels.entries.forEachIndexed { index, (key, name) ->
             if (index > 0) SettingsDivider()
             SettingsInset {

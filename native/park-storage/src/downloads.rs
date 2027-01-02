@@ -8,8 +8,8 @@ mod ownership;
 mod queue;
 pub use ownership::owned_directory;
 pub use queue::{
-    change_queue_batch, change_status, finish_chapter, plan, record_failure, record_progress,
-    video_pending, with_chapter, ActiveDownloads, DownloadPlan, DownloadSlot,
+    change_queue_batch, change_status, defer_retry, finish_chapter, plan, record_failure,
+    record_progress, video_pending, with_chapter, ActiveDownloads, DownloadPlan, DownloadSlot,
 };
 
 #[derive(Debug, thiserror::Error)]

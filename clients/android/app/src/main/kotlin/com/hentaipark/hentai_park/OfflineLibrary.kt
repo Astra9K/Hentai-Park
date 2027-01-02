@@ -1009,6 +1009,13 @@ internal fun OfflineLibrary(store: ProgressStore, prefs: ReaderPreferences, rest
                             }
                         }
                     }
+                    if (tab == 2) item(key = "queue-speed") {
+                        val rate by DownloadChanges.overall.collectAsState()
+                        rate?.let {
+                            Text(it.display(context), Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+                                style = MaterialTheme.typography.bodyMedium, color = palette.primary)
+                        }
+                    }
                     if (tab == 1 || tab == 2) {
                         if (showLibraryTools) item(key = "filters/$tab") {
                             LibraryScopeChoices(
